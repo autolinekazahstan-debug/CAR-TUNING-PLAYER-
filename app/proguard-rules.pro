@@ -1,0 +1,1 @@
+# Cartoonic Player ProGuard rules

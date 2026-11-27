@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -84,10 +85,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun attachEqualizer() {
+    private fun attachEqualizer(retriesLeft: Int = 8) {
         runCatching {
+            val sessionId = player?.audioSessionId ?: 0
+            if (sessionId <= 0) {
+                if (retriesLeft > 0) {
+                    Handler(Looper.getMainLooper()).postDelayed({ attachEqualizer(retriesLeft - 1) }, 350)
+                }
+                return
+            }
             equalizer?.release()
-            equalizer = Equalizer(0, player?.audioSessionId ?: 0).apply { enabled = true }
+            equalizer = Equalizer(0, sessionId).apply { enabled = true }
         }
     }
 
@@ -214,6 +222,13 @@ private fun PlayerScreen(
         while (true) {
             duration = player.duration.takeIf { it > 0 }?.toFloat() ?: 1f
             position = player.currentPosition.coerceAtLeast(0).toFloat()
+            if (bands.isEmpty() && player.audioSessionId > 0) {
+                val availableBands = equalizerLevels()
+                if (availableBands.isNotEmpty()) {
+                    bands = availableBands
+                    levels = availableBands.map { 0f }
+                }
+            }
             delay(500)
         }
     }
@@ -325,18 +340,23 @@ private fun PlayerScreen(
                         bands.forEachIndexed { index, band ->
                             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("${levels.getOrElse(index) { 0f }.toInt()} dB", color = Muted, fontSize = 8.sp)
-                                Slider(
-                                    value = levels.getOrElse(index) { 0f },
-                                    onValueChange = { value ->
-                                        levels = levels.toMutableList().also { it[index] = value }
-                                        val range = band.second
-                                        val millibels = range.first + ((value + 1f) / 2f * (range.last - range.first))
-                                        onEqualizerChange(index.toShort(), millibels)
-                                    },
-                                    valueRange = -1f..1f,
-                                    modifier = Modifier.height(125.dp),
-                                    colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
-                                )
+                                Box(
+                                    modifier = Modifier.width(30.dp).height(130.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Slider(
+                                        value = levels.getOrElse(index) { 0f },
+                                        onValueChange = { value ->
+                                            levels = levels.toMutableList().also { it[index] = value }
+                                            val range = band.second
+                                            val millibels = range.first + ((value + 1f) / 2f * (range.last - range.first))
+                                            onEqualizerChange(index.toShort(), millibels)
+                                        },
+                                        valueRange = -1f..1f,
+                                        modifier = Modifier.width(122.dp).height(30.dp).rotate(270f),
+                                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+                                    )
+                                }
                                 Text(band.first, color = Color.White, fontSize = 7.sp, maxLines = 1)
                             }
                         }

@@ -7,6 +7,8 @@ import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -89,11 +91,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun attachVisualizer() {
+    private fun attachVisualizer(retriesLeft: Int = 8) {
         runCatching {
-            visualizer?.release()
             val sessionId = player?.audioSessionId ?: 0
-            if (sessionId <= 0) return
+            if (sessionId <= 0) {
+                if (retriesLeft > 0) {
+                    Handler(Looper.getMainLooper()).postDelayed({ attachVisualizer(retriesLeft - 1) }, 350)
+                }
+                return
+            }
+            visualizer?.release()
             val effect = Visualizer(sessionId)
             val range = Visualizer.getCaptureSizeRange()
             effect.captureSize = range[1]

@@ -124,7 +124,11 @@ class MainActivity : ComponentActivity() {
                                 if (magnitude > peak) peak = magnitude
                             }
                         }
-                        bins[i] = (peak * 2.8f).coerceIn(0f, 1f)
+                        val target = (peak * 2.8f).coerceIn(0f, 1f)
+                        val previous = audioLevels.value.getOrElse(i) { 0f }
+                        // Fast attack and slower release make the spectrum feel fluid instead of jittery.
+                        val smoothing = if (target > previous) 0.58f else 0.20f
+                        bins[i] = previous + (target - previous) * smoothing
                     }
                     audioLevels.value = bins
                 }

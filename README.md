@@ -26,3 +26,7 @@ Spotify playback is not extracted or re-streamed. Official Spotify control/SDK i
 The playback screen follows a Poweramp-level visual ambition while keeping Cartoonic's own black/red automotive identity. Animated visualizer scenes (Spectrum, Cosmos, Galaxy, Pulse, Waves) are selectable and the chosen mode is persisted locally. The target experience is continuous motion with real audio-reactive behaviour wherever supported; decorative looping animation alone is not considered complete.
 
 See [Visual Experience Specification](docs/VISUAL_EXPERIENCE.md) for requirements and acceptance criteria.
+
+
+## Live audio-reactive visualizer
+The five visualizer scenes now consume FFT frequency data from Android's playback audio session through the platform Visualizer effect. The app requests the Android audio-recording permission before enabling capture; availability and capture policy can vary by head-unit firmware. If the device denies playback capture, the visualizer falls back to its ambient animation. The implementation does not upload or store captured audio.

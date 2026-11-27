@@ -20,3 +20,9 @@ Download the `CartoonicPlayer-debug-apk` artifact from the workflow run.
 
 ## Spotify
 Spotify playback is not extracted or re-streamed. Official Spotify control/SDK integration is a separate phase and requires compliance with Spotify's current developer requirements.
+
+
+## Visual experience
+The playback screen follows a Poweramp-level visual ambition while keeping Cartoonic's own black/red automotive identity. Animated visualizer scenes (Spectrum, Cosmos, Galaxy, Pulse, Waves) are selectable and the chosen mode is persisted locally. The target experience is continuous motion with real audio-reactive behaviour wherever supported; decorative looping animation alone is not considered complete.
+
+See [Visual Experience Specification](docs/VISUAL_EXPERIENCE.md) for requirements and acceptance criteria.

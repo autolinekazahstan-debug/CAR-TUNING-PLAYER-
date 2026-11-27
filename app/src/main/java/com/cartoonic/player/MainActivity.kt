@@ -1,7 +1,10 @@
 package com.cartoonic.player
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.audiofx.Equalizer
+import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -47,6 +50,8 @@ private enum class VisualMode(val label: String) {
 class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
     private var equalizer: Equalizer? = null
+    private var visualizer: Visualizer? = null
+    private val audioLevels = mutableStateOf(FloatArray(48))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +60,7 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 PlayerScreen(
                     player = player!!,
+                    spectrum = audioLevels.value,
                     onPickAudio = { uri ->
                         runCatching {
                             contentResolver.takePersistableUriPermission(
@@ -66,6 +72,7 @@ class MainActivity : ComponentActivity() {
                         player?.play()
                         attachEqualizer()
                     },
+                    onAttachVisualizer = { attachVisualizer() },
                     onEqualizerChange = { band, value ->
                         runCatching { equalizer?.setBandLevel(band, value.toInt().toShort()) }
                     },
@@ -82,6 +89,44 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun attachVisualizer() {
+        runCatching {
+            visualizer?.release()
+            val sessionId = player?.audioSessionId ?: 0
+            if (sessionId <= 0) return
+            val effect = Visualizer(sessionId)
+            val range = Visualizer.getCaptureSizeRange()
+            effect.captureSize = range[1]
+            effect.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: Visualizer, waveform: ByteArray, samplingRate: Int) {
+                    // FFT is used below; waveform callback keeps the capture stream active.
+                }
+                override fun onFftDataCapture(v: Visualizer, fft: ByteArray, samplingRate: Int) {
+                    val bins = FloatArray(48)
+                    val available = (fft.size / 2).coerceAtLeast(1)
+                    for (i in bins.indices) {
+                        val start = (1 + i * available / bins.size).coerceAtLeast(1)
+                        val end = (1 + (i + 1) * available / bins.size).coerceAtLeast(start + 1)
+                        var peak = 0f
+                        for (bin in start until end) {
+                            val index = bin * 2
+                            if (index + 1 < fft.size) {
+                                val real = fft[index].toInt()
+                                val imag = fft[index + 1].toInt()
+                                val magnitude = kotlin.math.sqrt((real * real + imag * imag).toFloat()) / 180f
+                                if (magnitude > peak) peak = magnitude
+                            }
+                        }
+                        bins[i] = (peak * 2.8f).coerceIn(0f, 1f)
+                    }
+                    audioLevels.value = bins
+                }
+            }, Visualizer.getMaxCaptureRate() / 2, false, true)
+            effect.enabled = true
+            visualizer = effect
+        }
+    }
+
     private fun readEqualizerLevels(): List<Pair<String, IntRange>> {
         val eq = equalizer ?: return emptyList()
         return runCatching {
@@ -95,8 +140,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        visualizer?.release()
         equalizer?.release()
         player?.release()
+        visualizer = null
         equalizer = null
         player = null
         super.onDestroy()
@@ -106,7 +153,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun PlayerScreen(
     player: ExoPlayer,
+    spectrum: FloatArray,
     onPickAudio: (Uri) -> Unit,
+    onAttachVisualizer: () -> Unit,
     onEqualizerChange: (Short, Float) -> Unit,
     equalizerLevels: () -> List<Pair<String, IntRange>>
 ) {
@@ -124,11 +173,19 @@ private fun PlayerScreen(
     var duration by remember { mutableFloatStateOf(1f) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
     var levels by remember { mutableStateOf(emptyList<Float>()) }
+    val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) onAttachVisualizer()
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             title = uri.lastPathSegment?.substringAfterLast('/') ?: "Локальный трек"
             onPickAudio(uri)
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                onAttachVisualizer()
+            } else {
+                audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+            }
             bands = equalizerLevels()
             levels = bands.map { 0f }
         }
@@ -171,7 +228,7 @@ private fun PlayerScreen(
                         Text(if (playing) "LIVE MOTION" else "AMBIENT MODE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(6.dp))
-                    AnimatedVisualizer(mode = selectedMode, playing = playing)
+                    AnimatedVisualizer(mode = selectedMode, playing = playing, spectrum = spectrum)
                     Spacer(Modifier.height(8.dp))
                     Text("ВЫБЕРИ ВИЗУАЛИЗАЦИЮ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(5.dp))
@@ -281,7 +338,7 @@ private fun PlayerScreen(
 }
 
 @Composable
-private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean) {
+private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean, spectrum: FloatArray) {
     val transition = rememberInfiniteTransition(label = "visualizer")
     val motion by transition.animateFloat(
         initialValue = 0f,
@@ -308,9 +365,9 @@ private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean) {
                 val gap = w * 0.006f
                 val barWidth = (w - gap * (count + 1)) / count
                 repeat(count) { i ->
-                    val wave = (sin(i * 0.43f + t * 1.8f) + cos(i * 0.19f - t * 2.3f)) * 0.5f
-                    val idle = if (playing) 0.15f else 0.06f
-                    val barHeight = h * (idle + (0.12f + 0.68f * ((wave + 1f) / 2f)))
+                    val signal = spectrum.getOrElse(i * spectrum.size / count) { 0f }
+                    val smooth = if (playing) signal else 0.05f + 0.035f * (sin(i * 0.4f + t) + 1f)
+                    val barHeight = h * (0.08f + smooth * 0.82f)
                     val x = gap + i * (barWidth + gap)
                     drawRoundRect(
                         color = if (i % 4 == 0) Cyan.copy(alpha = 0.88f) else Accent.copy(alpha = 0.9f),
@@ -332,8 +389,9 @@ private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean) {
                         center = androidx.compose.ui.geometry.Offset(x + drift, y)
                     )
                 }
-                drawCircle(Accent.copy(alpha = 0.12f), radius = h * 0.34f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
-                drawCircle(Cyan.copy(alpha = 0.28f), radius = h * 0.23f, center = androidx.compose.ui.geometry.Offset(centerX, centerY), style = Stroke(width = 1.5f))
+                val energy = spectrum.take(12).average().toFloat().coerceIn(0f, 1f)
+                drawCircle(Accent.copy(alpha = 0.10f + energy * 0.25f), radius = h * (0.28f + energy * 0.12f), center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+                drawCircle(Cyan.copy(alpha = 0.2f + energy * 0.45f), radius = h * (0.18f + energy * 0.07f), center = androidx.compose.ui.geometry.Offset(centerX, centerY), style = Stroke(width = 1.5f + energy * 3f))
             }
             VisualMode.GALAXY -> {
                 repeat(5) { ring ->
@@ -346,7 +404,8 @@ private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean) {
                 }
                 repeat(150) { i ->
                     val angle = i * 2.399f + t * (if (i % 2 == 0) 0.55f else -0.35f)
-                    val radius = h * (0.025f + (i % 50) / 50f * 0.39f)
+                    val energy = spectrum.getOrElse(i % spectrum.size) { 0f }
+                    val radius = h * (0.025f + (i % 50) / 50f * 0.34f + energy * 0.09f)
                     val x = centerX + cos(angle) * radius
                     val y = centerY + sin(angle) * radius * 0.48f
                     drawCircle(
@@ -359,8 +418,9 @@ private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean) {
             }
             VisualMode.PULSE -> {
                 repeat(6) { ring ->
+                    val energy = spectrum.getOrElse(ring * 6) { 0f }
                     val phase = ((t / (2f * PI).toFloat() + ring / 6f) % 1f)
-                    val radius = h * (0.08f + phase * 0.58f)
+                    val radius = h * (0.08f + phase * 0.48f + energy * 0.14f)
                     drawCircle(
                         color = (if (ring % 2 == 0) Accent else Cyan).copy(alpha = (1f - phase) * 0.72f),
                         radius = radius,
@@ -373,10 +433,12 @@ private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean) {
             VisualMode.WAVES -> {
                 repeat(5) { line ->
                     val path = androidx.compose.ui.graphics.Path()
-                    val amplitude = h * (0.12f + line * 0.055f)
+                    val energy = spectrum.getOrElse(line * 8) { 0f }
+                    val amplitude = h * (0.07f + line * 0.035f + energy * 0.13f)
                     for (step in 0..100) {
                         val x = w * step / 100f
-                        val y = centerY + sin(step * 0.105f + t * (1f + line * 0.12f) + line) * amplitude
+                        val signal = spectrum.getOrElse((step * spectrum.size / 101 + line * 3) % spectrum.size) { 0f }
+                        val y = centerY + sin(step * 0.105f + t * (1f + line * 0.12f) + line) * amplitude * (0.55f + signal * 1.1f)
                         if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
                     drawPath(

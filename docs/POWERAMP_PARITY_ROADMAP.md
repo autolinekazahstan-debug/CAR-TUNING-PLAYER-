@@ -101,3 +101,52 @@ The visualizer is a core feature of CAR TUNING KZ, not an optional decorative sc
 ## Release rule
 
 A GitHub Actions green build and APK integrity check prove only that the package builds and is structurally valid. They do not prove audio quality, EQ effectiveness, visualization responsiveness, or compatibility on the user's head unit. Do not call a milestone complete until its acceptance checks have been performed on a real Android device.
+
+
+## Locked acceptance brief — visualizer, audio engine, player UI
+
+The following requirements are explicitly approved as the product foundation for CAR TUNING KZ. They are mandatory product targets, not optional ideas.
+
+### A. Visual engine — Poweramp-class visual quality
+
+- Full-screen landscape visualizer designed for a 9-inch car head unit.
+- MilkDrop-style rendering with fractal tunnels, kaleidoscopes, plasma/liquid fields, neon waves, particles, cosmic/nebula scenes, radial pulses and shader-driven transformations.
+- Target library: **256 built-in visual presets**. This is a product target, not a claim that 256 presets are already present. Every included preset and asset must have compatible licensing/redistribution rights. If 256 legally redistributable presets cannot be sourced, ship only the cleared set and continue expanding it; never bundle unlicensed presets.
+- Evaluate projectM/MilkDrop-compatible rendering first, subject to Android integration, maintenance and license review. Use OpenGL ES shader rendering if projectM is unsuitable.
+- Smooth crossfades/morphing between presets; gallery with preview, category, favorites, random, next/previous, automatic rotation and adjustable interval.
+- Spectrum visualization up to 128 bands with logarithmic mapping, smoothing and peak hold/decay; waveform and oscilloscope modes.
+- Do not substitute static images, canned video, or simple Canvas bars for the actual audio-reactive shader engine.
+
+### B. Genuine music-reactive behavior
+
+- Analyze only CAR TUNING KZ local playback audio.
+- Extract FFT/spectral bands and amplitude envelope from the real playback signal; add beat/onset detection and smoothing.
+- Bass drives large pulses, tunnel depth, radial expansion and major impacts.
+- Mid frequencies influence geometry, movement and scene deformation.
+- High frequencies drive fine particles, sparks, highlights and fine detail.
+- Overall loudness and beat intensity control scene energy and transitions.
+- Verify behavior using real tracks and test signals. Animation must visibly change with the music, not merely run on a timer.
+- No protected Spotify stream capture, DRM bypass, or claim that local DSP/visualizer processes Spotify's protected audio.
+
+### C. Sound engine and DSP
+
+- Real software DSP in the player audio path; device-dependent Android system effects alone do not satisfy the requirement.
+- 32-band graphic EQ target, selectable layouts where practical, plus parametric EQ target up to 64 filters/bands.
+- Bass Boost, Treble, preamp/headroom, limiter and clipping protection.
+- Balance, stereo width/expansion, mono and reverb where supported.
+- Presets, custom preset save/rename/import/export and per-output profiles where feasible.
+- Gapless, crossfade, ReplayGain/track loudness and queue-aware playback.
+- Validate audible processing and frequency response with test signals; avoid false claims about hi-res, bit-perfect or unsupported formats/output paths.
+
+### D. Complete player and automotive interface
+
+- Use the supplied CAR TUNING KZ concept image as the visual direction: premium carbon-black cockpit, red illuminated accents, metallic CAR TUNING KZ wordmark, left-side album-art/track panel, central immersive visualizer, right-side live spectrum/DSP status and visualizer mode selectors, large bottom transport controls.
+- The concept is a design reference, not an already implemented screen. Build a functional responsive UI in the app; do not simply place the generated image as a static background.
+- Landscape-first layout for a 9-inch head unit, large touch targets and minimal driving distraction.
+- Album artwork, track title/artist, progress/seek, play/pause, previous/next, stop where supported, repeat, shuffle, queue/library, EQ, visualizer gallery and settings.
+- Local library scanning from device storage and user-selected USB folders, search, albums/artists/genres/folders, playlists and M3U/M3U8 support.
+- Background playback, MediaSession, notification/lockscreen and Bluetooth/headset controls.
+
+### Definition of done
+
+A requirement is complete only after implementation, a successful build, and the relevant runtime/device test. A roadmap entry or mockup does not mean the feature exists in the APK. The 256-preset target is met only when 256 legally cleared presets are bundled and selectable in the working app.

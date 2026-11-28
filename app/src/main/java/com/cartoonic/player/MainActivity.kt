@@ -357,3 +357,16 @@ private fun formatTime(ms: Float): String {
     val sec = (ms / 1000).toInt().coerceAtLeast(0)
     return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
 }
+
+
+private fun queryName(context: Context, uri: Uri): String {
+    val projection = arrayOf(OpenableColumns.DISPLAY_NAME)
+    return runCatching {
+        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "Аудиофайл")
+}

@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
     private fun eqBands(): List<Pair<String, IntRange>> = runCatching {
         val e = eq ?: return emptyList()
         val range = e.bandLevelRange
-        (0 until e.numberOfBands).map { i ->
+        (0 until e.numberOfBands.toInt()).map { i ->
             val hz = e.getCenterFreq(i.toShort()) / 1000f
             String.format(Locale.US, "%.1f kHz", hz / 1000f) to (range[0].toInt()..range[1].toInt())
         }

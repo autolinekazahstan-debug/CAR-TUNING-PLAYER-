@@ -351,7 +351,7 @@ private fun AudioVisual(mode: VisualMode, playing: Boolean, spectrum: FloatArray
             VisualMode.COSMOS -> repeat(110) { i ->
                 val x = ((i * 71) % 997) / 997f * w; val y = ((i * 139) % 991) / 991f * h
                 drawCircle(if (i % 8 == 0) Cyan else Color.White, 1f + (sin(t + i) + 1f), androidx.compose.ui.geometry.Offset(x + sin(t+i)*4, y))
-                val energy = spectrum.average().coerceIn(0f,1f)
+                val energy = spectrum.average().toFloat().coerceIn(0f,1f)
                 drawCircle(Red.copy(alpha = .12f + energy*.25f), h*(.18f+energy*.1f), androidx.compose.ui.geometry.Offset(cx,cy), style = Stroke(2f))
             }
             VisualMode.GALAXY -> repeat(160) { i ->

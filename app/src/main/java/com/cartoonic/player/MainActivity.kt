@@ -127,6 +127,7 @@ private fun CartoonicApp(
     var duration by remember { mutableFloatStateOf(1f) }
     var screen by remember { mutableStateOf("LIBRARY") }
     var mode by remember { mutableStateOf(runCatching { VisualMode.valueOf(prefs.getString("mode", "SPECTRUM")!!) }.getOrDefault(VisualMode.SPECTRUM)) }
+    var presetIndex by remember { mutableIntStateOf(prefs.getInt("visual_preset", 0).coerceIn(0, 255)) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
     var gains by remember { mutableStateOf(emptyList<Float>()) }
     var eqReady by remember { mutableStateOf(false) }
@@ -223,7 +224,7 @@ private fun CartoonicApp(
                             Spacer(Modifier.weight(1f))
                             Text(if (playing) "● LIVE" else "STANDBY", color = Red, fontSize = 9.sp)
                         }
-                        AudioVisual(mode, playing, spectrum, Modifier.weight(1f).fillMaxWidth())
+                        AudioVisual(mode, playing, spectrum, presetIndex, Modifier.weight(1f).fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             VisualMode.values().forEach { item ->
                                 val active = item == mode
@@ -338,46 +339,8 @@ private fun TransportButton(symbol: String, label: String, primary: Boolean = fa
     }
 }
 @Composable
-private fun AudioVisual(mode: VisualMode, playing: Boolean, spectrum: FloatArray, modifier: Modifier = Modifier) {
-    val infinite = rememberInfiniteTransition(label = "motion")
-    val t by infinite.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(if (playing) 1600 else 4500, easing = LinearEasing)), label = "phase")
-    Canvas(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF030509))) {
-        val w = size.width; val h = size.height; val cx = w / 2; val cy = h / 2
-        when (mode) {
-            VisualMode.SPECTRUM -> repeat(48) { i ->
-                val amp = spectrum.getOrElse(i) { 0f }.let { if (playing) it else .06f + .04f * (sin(t + i) + 1f) }
-                val bw = w / 70f; val bh = h * (.08f + amp * .85f)
-                drawRoundRect(if (i % 5 == 0) Cyan else Red, androidx.compose.ui.geometry.Offset(i * w / 48f, cy - bh/2), androidx.compose.ui.geometry.Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bw))
-            }
-            VisualMode.COSMOS -> repeat(110) { i ->
-                val x = ((i * 71) % 997) / 997f * w; val y = ((i * 139) % 991) / 991f * h
-                drawCircle(if (i % 8 == 0) Cyan else Color.White, 1f + (sin(t + i) + 1f), androidx.compose.ui.geometry.Offset(x + sin(t+i)*4, y))
-                val energy = spectrum.average().toFloat().coerceIn(0f,1f)
-                drawCircle(Red.copy(alpha = .12f + energy*.25f), h*(.18f+energy*.1f), androidx.compose.ui.geometry.Offset(cx,cy), style = Stroke(2f))
-            }
-            VisualMode.GALAXY -> repeat(160) { i ->
-                val a = i * 2.399f + t * .45f; val r = h * (.03f + (i%50)/50f*.4f + spectrum.getOrElse(i%48){0f}*.08f)
-                drawCircle(if (i%4==0) Cyan else Purple, if(i%7==0) 2f else 1f, androidx.compose.ui.geometry.Offset(cx+cos(a)*r,cy+sin(a)*r*.48f))
-            }
-            VisualMode.PULSE -> repeat(7) { i ->
-                val phase = ((t/(2*PI).toFloat()+i/7f)%1f); drawCircle((if(i%2==0) Red else Cyan).copy(alpha=1f-phase), h*(.08f+phase*.48f), androidx.compose.ui.geometry.Offset(cx,cy), style=Stroke(2.5f))
-            }
-            VisualMode.WAVES -> repeat(5) { line ->
-                val p = androidx.compose.ui.graphics.Path()
-                for (xStep in 0..120) {
-                    val x = w*xStep/120f; val amp = h*(.08f+line*.035f+spectrum.getOrElse(line*8){0f}*.12f)
-                    val y = cy + sin(xStep*.11f+t*(1f+line*.1f)+line)*amp
-                    if (xStep==0) p.moveTo(x,y) else p.lineTo(x,y)
-                }
-                drawPath(p, if(line%2==0) Red else Cyan, style=Stroke(2.2f, cap=StrokeCap.Round))
-            }
-        }
-    }
-}
-private fun queryName(context: Context, uri: Uri): String {
-    var name = uri.lastPathSegment ?: "Audio track"
-    runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name } }
-    return name
+private fun AudioVisual(mode: VisualMode, playing: Boolean, spectrum: FloatArray, preset: Int, modifier: Modifier = Modifier) {
+    AudioReactiveScene(bands = spectrum, active = playing, mode = mode.ordinal, preset = preset, modifier = modifier)
 }
 private fun formatTime(ms: Float): String {
     val sec = (ms / 1000).toInt().coerceAtLeast(0)

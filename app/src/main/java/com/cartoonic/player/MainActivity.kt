@@ -1,6 +1,8 @@
 package com.cartoonic.player
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
 import android.net.Uri
@@ -129,6 +131,7 @@ private fun CartoonicApp(
     var gains by remember { mutableStateOf(emptyList<Float>()) }
     var eqReady by remember { mutableStateOf(false) }
 
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) attachVisualizer() }
     fun playIndex(index: Int) {
         if (tracks.isEmpty()) return
         val safe = ((index % tracks.size) + tracks.size) % tracks.size
@@ -137,7 +140,7 @@ private fun CartoonicApp(
         player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, safe, 0L)
         player.prepare()
         player.play()
-        attachEq(); attachVisualizer()
+        attachEq()\n        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) attachVisualizer() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {

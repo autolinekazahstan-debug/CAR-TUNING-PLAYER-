@@ -1,14 +1,13 @@
 package com.cartoonic.player
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -16,20 +15,27 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -39,329 +45,274 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-private val Carbon = Color(0xFF090A0C)
-private val Panel = Color(0xFF17191D)
-private val Accent = Color(0xFFE53935)
-private val Muted = Color(0xFF9299A3)
+private val Bg = Color(0xFF08090C)
+private val Panel = Color(0xFF15181E)
+private val Panel2 = Color(0xFF20242B)
+private val Red = Color(0xFFE53935)
+private val Grey = Color(0xFF9299A3)
 private val Cyan = Color(0xFF42D9FF)
-private val Violet = Color(0xFF9B78FF)
-
-private enum class VisualMode(val label: String) {
-    SPECTRUM("SPECTRUM"), COSMOS("COSMOS"), GALAXY("GALAXY"), PULSE("PULSE"), WAVES("WAVES")
-}
+private val Purple = Color(0xFF9B78FF)
+private data class Track(val uri: Uri, val name: String)
+private enum class VisualMode(val label: String) { SPECTRUM("SPECTRUM"), COSMOS("COSMOS"), GALAXY("GALAXY"), PULSE("PULSE"), WAVES("WAVES") }
 
 class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
-    private var equalizer: Equalizer? = null
+    private var eq: Equalizer? = null
     private var visualizer: Visualizer? = null
-    private val audioLevels = mutableStateOf(FloatArray(48))
-
+    private val fft = mutableStateOf(FloatArray(48))
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         player = ExoPlayer.Builder(this).build()
-        setContent {
-            MaterialTheme {
-                PlayerScreen(
-                    player = player!!,
-                    spectrum = audioLevels.value,
-                    onPickAudio = { uri ->
-                        runCatching {
-                            contentResolver.takePersistableUriPermission(
-                                uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
-                            )
-                        }
-                        player?.setMediaItem(MediaItem.fromUri(uri))
-                        player?.prepare()
-                        player?.play()
-                        attachEqualizer()
-                    },
-                    onAttachVisualizer = { attachVisualizer() },
-                    onEqualizerChange = { band, value ->
-                        runCatching { equalizer?.setBandLevel(band, value.toInt().toShort()) }
-                    },
-                    equalizerLevels = { readEqualizerLevels() }
-                )
-            }
-        }
+        setContent { MaterialTheme { CartoonicApp(player!!, fft.value, ::attachEq, ::attachVisualizer, ::setEqBand, ::eqBands) } }
     }
-
-    private fun attachEqualizer(retriesLeft: Int = 8) {
-        runCatching {
-            val sessionId = player?.audioSessionId ?: 0
-            if (sessionId <= 0) {
-                if (retriesLeft > 0) {
-                    Handler(Looper.getMainLooper()).postDelayed({ attachEqualizer(retriesLeft - 1) }, 350)
-                }
-                return
-            }
-            equalizer?.release()
-            equalizer = Equalizer(0, sessionId).apply { enabled = true }
-        }
+    private fun attachEq() {
+        val id = player?.audioSessionId ?: 0
+        if (id <= 0) { Handler(Looper.getMainLooper()).postDelayed({ attachEq() }, 300); return }
+        runCatching { eq?.release(); eq = Equalizer(0, id).apply { enabled = true } }
     }
-
-    private fun attachVisualizer(retriesLeft: Int = 8) {
+    private fun attachVisualizer() {
+        val id = player?.audioSessionId ?: 0
+        if (id <= 0) { Handler(Looper.getMainLooper()).postDelayed({ attachVisualizer() }, 300); return }
         runCatching {
-            val sessionId = player?.audioSessionId ?: 0
-            if (sessionId <= 0) {
-                if (retriesLeft > 0) {
-                    Handler(Looper.getMainLooper()).postDelayed({ attachVisualizer(retriesLeft - 1) }, 350)
-                }
-                return
-            }
             visualizer?.release()
-            val effect = Visualizer(sessionId)
-            val range = Visualizer.getCaptureSizeRange()
-            effect.captureSize = range[1]
-            effect.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(v: Visualizer, waveform: ByteArray, samplingRate: Int) {
-                    // FFT is used below; waveform callback keeps the capture stream active.
-                }
-                override fun onFftDataCapture(v: Visualizer, fft: ByteArray, samplingRate: Int) {
-                    val bins = FloatArray(48)
-                    val available = (fft.size / 2).coerceAtLeast(1)
-                    for (i in bins.indices) {
-                        val start = (1 + i * available / bins.size).coerceAtLeast(1)
-                        val end = (1 + (i + 1) * available / bins.size).coerceAtLeast(start + 1)
-                        var peak = 0f
-                        for (bin in start until end) {
-                            val index = bin * 2
-                            if (index + 1 < fft.size) {
-                                val real = fft[index].toInt()
-                                val imag = fft[index + 1].toInt()
-                                val magnitude = kotlin.math.sqrt((real * real + imag * imag).toFloat()) / 180f
-                                if (magnitude > peak) peak = magnitude
-                            }
-                        }
-                        val target = (peak * 2.8f).coerceIn(0f, 1f)
-                        val previous = audioLevels.value.getOrElse(i) { 0f }
-                        // Fast attack and slower release make the spectrum feel fluid instead of jittery.
-                        val smoothing = if (target > previous) 0.58f else 0.20f
-                        bins[i] = previous + (target - previous) * smoothing
+            val v = Visualizer(id)
+            v.captureSize = Visualizer.getCaptureSizeRange()[1]
+            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: Visualizer, waveform: ByteArray, rate: Int) {}
+                override fun onFftDataCapture(v: Visualizer, data: ByteArray, rate: Int) {
+                    val out = FloatArray(48)
+                    for (i in out.indices) {
+                        val bin = (i + 1).coerceAtMost(data.size / 2 - 1)
+                        val re = data[bin * 2].toInt()
+                        val im = data[bin * 2 + 1].toInt()
+                        out[i] = (kotlin.math.sqrt((re * re + im * im).toFloat()) / 120f).coerceIn(0f, 1f)
                     }
-                    audioLevels.value = bins
+                    fft.value = out
                 }
             }, Visualizer.getMaxCaptureRate() / 2, false, true)
-            effect.enabled = true
-            visualizer = effect
+            v.enabled = true
+            visualizer = v
         }
     }
-
-    private fun readEqualizerLevels(): List<Pair<String, IntRange>> {
-        val eq = equalizer ?: return emptyList()
-        return runCatching {
-            val range = eq.bandLevelRange
-            (0 until eq.numberOfBands.toInt()).map { index ->
-                val center = eq.getCenterFreq(index.toShort()) / 1000
-                String.format(Locale.US, "%.0f Hz", center.toFloat()) to
-                    (range[0].toInt()..range[1].toInt())
-            }
-        }.getOrDefault(emptyList())
-    }
-
+    private fun setEqBand(band: Short, value: Short) { runCatching { eq?.setBandLevel(band, value) } }
+    private fun eqBands(): List<Pair<String, IntRange>> = runCatching {
+        val e = eq ?: return emptyList()
+        val range = e.bandLevelRange
+        (0 until e.numberOfBands).map { i ->
+            val hz = e.getCenterFreq(i.toShort()) / 1000f
+            String.format(Locale.US, "%.1f kHz", hz / 1000f) to (range[0].toInt()..range[1].toInt())
+        }
+    }.getOrDefault(emptyList())
     override fun onDestroy() {
-        visualizer?.release()
-        equalizer?.release()
-        player?.release()
-        visualizer = null
-        equalizer = null
-        player = null
+        runCatching { visualizer?.release(); eq?.release(); player?.release() }
         super.onDestroy()
     }
 }
 
 @Composable
-private fun PlayerScreen(
-    player: ExoPlayer,
-    spectrum: FloatArray,
-    onPickAudio: (Uri) -> Unit,
-    onAttachVisualizer: () -> Unit,
-    onEqualizerChange: (Short, Float) -> Unit,
-    equalizerLevels: () -> List<Pair<String, IntRange>>
+private fun CartoonicApp(
+    player: ExoPlayer, spectrum: FloatArray,
+    attachEq: () -> Unit, attachVisualizer: () -> Unit,
+    setEqBand: (Short, Short) -> Unit, readBands: () -> List<Pair<String, IntRange>>
 ) {
     val context = LocalContext.current
-    val preferences = remember { context.getSharedPreferences("cartoonic_player", Context.MODE_PRIVATE) }
-    var selectedMode by remember {
-        mutableStateOf(
-            runCatching { VisualMode.valueOf(preferences.getString("visual_mode", "SPECTRUM") ?: "SPECTRUM") }
-                .getOrDefault(VisualMode.SPECTRUM)
-        )
-    }
-    var title by remember { mutableStateOf("Выберите музыкальный файл") }
+    val prefs = remember { context.getSharedPreferences("cartoonic_player", Context.MODE_PRIVATE) }
+    var tracks by remember { mutableStateOf(emptyList<Track>()) }
+    var current by remember { mutableIntStateOf(-1) }
+    var title by remember { mutableStateOf("Добавьте музыку") }
     var playing by remember { mutableStateOf(false) }
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(1f) }
+    var screen by remember { mutableStateOf("LIBRARY") }
+    var mode by remember { mutableStateOf(runCatching { VisualMode.valueOf(prefs.getString("mode", "SPECTRUM")!!) }.getOrDefault(VisualMode.SPECTRUM)) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
-    var levels by remember { mutableStateOf(emptyList<Float>()) }
-    val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) onAttachVisualizer()
-    }
+    var gains by remember { mutableStateOf(emptyList<Float>()) }
+    var eqReady by remember { mutableStateOf(false) }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            title = uri.lastPathSegment?.substringAfterLast('/') ?: "Локальный трек"
-            onPickAudio(uri)
-            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                onAttachVisualizer()
-            } else {
-                audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+    fun playIndex(index: Int) {
+        if (tracks.isEmpty()) return
+        val safe = ((index % tracks.size) + tracks.size) % tracks.size
+        current = safe
+        title = tracks[safe].name
+        player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, safe, 0L)
+        player.prepare()
+        player.play()
+        attachEq(); attachVisualizer()
+    }
+    val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            val additions = uris.mapNotNull { uri ->
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                val name = queryName(context, uri)
+                Track(uri, name)
             }
-            bands = equalizerLevels()
-            levels = bands.map { 0f }
+            tracks = (tracks + additions).distinctBy { it.uri }
+            if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
         }
     }
-
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) {
+            runCatching { context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+            val found = mutableListOf<Track>()
+            fun scan(folder: DocumentFile, depth: Int) {
+                if (depth > 8) return
+                folder.listFiles().forEach { file ->
+                    if (file.isDirectory) scan(file, depth + 1)
+                    else if (file.isFile && (file.type?.startsWith("audio/") == true || file.name?.matches(Regex("(?i).*\\.(mp3|flac|wav|m4a|aac|ogg|opus|wma)$")) == true)) {
+                        found.add(Track(file.uri, file.name ?: "Аудиофайл"))
+                    }
+                }
+            }
+            runCatching { DocumentFile.fromTreeUri(context, tree)?.let { scan(it, 0) } }
+            tracks = (tracks + found).distinctBy { it.uri }
+            if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
+        }
+    }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+            override fun onIsPlayingChanged(value: Boolean) { playing = value }
+            override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+                current = player.currentMediaItemIndex
+                title = tracks.getOrNull(current)?.name ?: item?.mediaMetadata?.title?.toString() ?: title
+            }
         }
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-
     LaunchedEffect(player) {
         while (true) {
             duration = player.duration.takeIf { it > 0 }?.toFloat() ?: 1f
             position = player.currentPosition.coerceAtLeast(0).toFloat()
-            if (bands.isEmpty() && player.audioSessionId > 0) {
-                val availableBands = equalizerLevels()
-                if (availableBands.isNotEmpty()) {
-                    bands = availableBands
-                    levels = availableBands.map { 0f }
-                }
+            if (!eqReady && player.audioSessionId > 0) {
+                attachEq()
+                val actual = readBands()
+                if (actual.isNotEmpty()) { bands = actual; gains = actual.map { 0f }; eqReady = true }
             }
-            delay(500)
+            delay(350)
         }
     }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = Carbon) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(20.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.weight(1.15f).fillMaxHeight(),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column {
-                    Text("CARTOONIC", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                    Text("CAR AUDIO PLAYER  •  LOCAL MUSIC", color = Accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("VISUAL ENGINE", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                        Spacer(Modifier.weight(1f))
-                        Text(if (playing) "LIVE MOTION" else "AMBIENT MODE", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    AnimatedVisualizer(mode = selectedMode, playing = playing, spectrum = spectrum)
-                    Spacer(Modifier.height(8.dp))
-                    Text("ВЫБЕРИ ВИЗУАЛИЗАЦИЮ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(5.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        VisualMode.values().forEach { mode ->
-                            val active = selectedMode == mode
-                            TextButton(
-                                onClick = {
-                                    selectedMode = mode
-                                    preferences.edit().putString("visual_mode", mode.name).apply()
-                                },
-                                modifier = Modifier.weight(1f).height(34.dp),
-                                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp),
-                                colors = ButtonDefaults.textButtonColors(
-                                    containerColor = if (active) Accent.copy(alpha = 0.22f) else Panel,
-                                    contentColor = if (active) Color.White else Muted
-                                ),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(mode.label, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Text("NOW PLAYING", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(title, color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Slider(
-                        value = position.coerceIn(0f, duration),
-                        onValueChange = { position = it; player.seekTo(it.toLong()) },
-                        valueRange = 0f..duration,
-                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Panel)
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(formatTime(position), color = Muted, fontSize = 9.sp)
-                        Text(formatTime(duration), color = Muted, fontSize = 9.sp)
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                        Button(
-                            onClick = { picker.launch(arrayOf("audio/*")) },
-                            colors = ButtonDefaults.buttonColors(containerColor = Panel),
-                            shape = RoundedCornerShape(12.dp)
-                        ) { Text("ОТКРЫТЬ ФАЙЛ", color = Color.White, fontSize = 11.sp) }
-                        Spacer(Modifier.width(10.dp))
-                        Button(
-                            onClick = { if (player.isPlaying) player.pause() else player.play() },
-                            modifier = Modifier.size(width = 105.dp, height = 48.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                            shape = RoundedCornerShape(14.dp)
-                        ) { Text(if (playing) "ПАУЗА" else "PLAY", fontWeight = FontWeight.Black) }
-                    }
-                }
-                Text("USB • INTERNAL STORAGE • ANDROID MEDIA", color = Muted, fontSize = 9.sp)
-            }
-
-            Column(
-                modifier = Modifier.weight(1f).fillMaxHeight()
-                    .background(Panel, RoundedCornerShape(20.dp)).padding(16.dp),
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
+    Surface(Modifier.fillMaxSize(), color = Bg) {
+        Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("EQUALIZER", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
-                    Spacer(Modifier.weight(1f))
-                    Text("DEVICE DSP", color = Accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Column(Modifier.weight(1f)) {
+                        Text("CARTOONIC", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        Text("PREMIUM CAR AUDIO  •  PLAYER", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("LOCAL • USB", color = Grey, fontSize = 9.sp)
                 }
-                if (bands.isEmpty()) {
-                    Text(
-                        "Эквалайзер появится после запуска трека, если аудиосистема магнитолы поддерживает Android Equalizer.",
-                        color = Muted, fontSize = 12.sp
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        bands.forEachIndexed { index, band ->
-                            Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("${levels.getOrElse(index) { 0f }.toInt()} dB", color = Muted, fontSize = 8.sp)
-                                Box(
-                                    modifier = Modifier.width(30.dp).height(130.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Slider(
-                                        value = levels.getOrElse(index) { 0f },
-                                        onValueChange = { value ->
-                                            levels = levels.toMutableList().also { it[index] = value }
-                                            val range = band.second
-                                            val millibels = range.first + ((value + 1f) / 2f * (range.last - range.first))
-                                            onEqualizerChange(index.toShort(), millibels)
-                                        },
-                                        valueRange = -1f..1f,
-                                        modifier = Modifier.width(122.dp).height(30.dp).rotate(270f),
-                                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
-                                    )
-                                }
-                                Text(band.first, color = Color.White, fontSize = 7.sp, maxLines = 1)
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.weight(0.72f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(112.dp).clip(RoundedCornerShape(18.dp)).background(Panel2), contentAlignment = Alignment.Center) {
+                                Text("♫", color = Red, fontSize = 64.sp, fontWeight = FontWeight.Black)
+                            }
+                            Text("NOW PLAYING", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(if (playing) "PLAYING" else "READY", color = Grey, fontSize = 9.sp)
+                        }
+                    }
+                    Column(Modifier.weight(1.5f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("LIVE VISUALIZER", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                            Spacer(Modifier.weight(1f))
+                            Text(if (playing) "● LIVE" else "STANDBY", color = Red, fontSize = 9.sp)
+                        }
+                        AudioVisual(mode, playing, spectrum, Modifier.weight(1f).fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            VisualMode.values().forEach { item ->
+                                val active = item == mode
+                                Text(item.label, color = if (active) Color.White else Grey, fontSize = 8.sp, fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (active) Red.copy(.28f) else Panel2).clickable {
+                                        mode = item; prefs.edit().putString("mode", item.name).apply()
+                                    }.padding(vertical = 8.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                             }
                         }
                     }
-                    Text("${bands.size} полос(ы), доступные на устройстве", color = Muted, fontSize = 9.sp)
+                }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Slider(value = position.coerceIn(0f, duration), onValueChange = { position = it; player.seekTo(it.toLong()) }, valueRange = 0f..duration,
+                        colors = SliderDefaults.colors(thumbColor = Red, activeTrackColor = Red, inactiveTrackColor = Panel2))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatTime(position), color = Grey, fontSize = 9.sp); Text(formatTime(duration), color = Grey, fontSize = 9.sp)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        TransportButton("⏮", "PREV") { if (tracks.isNotEmpty()) playIndex(if (current <= 0) tracks.lastIndex else current - 1) }
+                        TransportButton(if (playing) "Ⅱ" else "▶", if (playing) "PAUSE" else "PLAY", true) {
+                            if (player.mediaItemCount == 0 && tracks.isNotEmpty()) playIndex(current.coerceAtLeast(0))
+                            else if (playing) player.pause() else player.play()
+                        }
+                        TransportButton("■", "STOP") { player.pause(); player.seekTo(0); playing = false }
+                        TransportButton("⏭", "NEXT") { if (tracks.isNotEmpty()) playIndex(current + 1) }
+                    }
+                }
+            }
+            Column(Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NavTab("LIBRARY", screen == "LIBRARY") { screen = "LIBRARY" }
+                    NavTab("EQUALIZER", screen == "EQ") { screen = "EQ" }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (screen == "LIBRARY") {
+                    Text("MUSIC LIBRARY  •  ${tracks.size} TRACKS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { multiPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red), contentPadding = PaddingValues(4.dp)) { Text("+ FILES", fontSize = 10.sp) }
+                        Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) { Text("+ USB / FOLDER", fontSize = 10.sp) }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    if (tracks.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Добавь песни с телефона\nили выбери папку USB-флешки", color = Grey, fontSize = 12.sp, lineHeight = 19.sp)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            itemsIndexed(tracks) { index, track ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(if (index == current) Red.copy(.16f) else Panel2)
+                                    .clickable { playIndex(index) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (index == current && playing) "♫" else "♪", color = Red, fontSize = 18.sp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(track.name, color = if (index == current) Color.White else Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text("▶", color = Red, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Text("12-BAND / DEVICE EQUALIZER", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("Доступные полосы зависят от аудиосистемы Android", color = Grey, fontSize = 9.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        listOf("FLAT", "BASS", "ROCK", "POP", "JAZZ").forEach { preset ->
+                            Text(preset, color = Color.White, fontSize = 8.sp, modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Panel2).clickable {
+                                val factor = when (preset) { "BASS" -> 0.8f; "ROCK" -> 0.55f; "POP" -> 0.35f; "JAZZ" -> 0.25f; else -> 0f }
+                                gains = bands.mapIndexed { i, _ -> when (preset) { "FLAT" -> 0f; "BASS" -> if (i < bands.size / 3) factor else 0f; "ROCK" -> if (i % 3 == 0) factor else -0.2f; "POP" -> if (i in bands.size/3..(bands.size*2/3)) factor else 0f; else -> if (i > bands.size/2) factor else -0.1f } }
+                                gains.forEachIndexed { i, g -> bands.getOrNull(i)?.let { b -> val db = (b.second.first + ((g + 1f) / 2f * (b.second.last - b.second.first))).toInt().toShort(); setEqBand(i.toShort(), db) } }
+                            }.padding(horizontal = 5.dp, vertical = 7.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    if (bands.isEmpty()) {
+                        Text("Запусти трек, чтобы подключить системный эквалайзер. Если устройство не предоставляет эффект Equalizer, полосы недоступны.", color = Grey, fontSize = 11.sp)
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
+                            bands.forEachIndexed { i, band ->
+                                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text("${gains.getOrElse(i) { 0f }.toInt()}", color = Grey, fontSize = 7.sp)
+                                    Slider(value = gains.getOrElse(i) { 0f }, onValueChange = { value ->
+                                        gains = gains.toMutableList().also { it[i] = value }
+                                        val db = (band.second.first + ((value + 1f) / 2f * (band.second.last - band.second.first))).toInt().toShort()
+                                        setEqBand(i.toShort(), db)
+                                    }, valueRange = -1f..1f, modifier = Modifier.height(130.dp).width(28.dp).rotate(270f),
+                                        colors = SliderDefaults.colors(thumbColor = Red, activeTrackColor = Red))
+                                    Text(band.first, color = Grey, fontSize = 6.sp, maxLines = 1)
+                                }
+                            }
+                        }
+                        Text("${bands.size} реальных полос устройства", color = Grey, fontSize = 9.sp)
+                    }
                 }
             }
         }
@@ -369,121 +320,62 @@ private fun PlayerScreen(
 }
 
 @Composable
-private fun AnimatedVisualizer(mode: VisualMode, playing: Boolean, spectrum: FloatArray) {
-    val transition = rememberInfiniteTransition(label = "visualizer")
-    val motion by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (playing) 1800 else 5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "motion"
-    )
-
-    Canvas(
-        modifier = Modifier.fillMaxWidth().height(154.dp)
-            .background(Color(0xFF05070B), RoundedCornerShape(16.dp))
-    ) {
-        val w = size.width
-        val h = size.height
-        val centerX = w / 2f
-        val centerY = h / 2f
-        val t = motion
+private fun NavTab(label: String, active: Boolean, onClick: () -> Unit) {
+    Text(label, color = if (active) Color.White else Grey, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (active) Red else Panel2).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp))
+}
+@Composable
+private fun TransportButton(symbol: String, label: String, primary: Boolean = false, onClick: () -> Unit) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick).padding(horizontal = 5.dp)) {
+        Box(Modifier.size(if (primary) 48.dp else 38.dp).clip(CircleShape).background(if (primary) Red else Panel2), contentAlignment = Alignment.Center) {
+            Text(symbol, color = Color.White, fontSize = if (primary) 23.sp else 17.sp, fontWeight = FontWeight.Black)
+        }
+        Text(label, color = Grey, fontSize = 7.sp, fontWeight = FontWeight.Bold)
+    }
+}
+@Composable
+private fun AudioVisual(mode: VisualMode, playing: Boolean, spectrum: FloatArray, modifier: Modifier = Modifier) {
+    val infinite = rememberInfiniteTransition(label = "motion")
+    val t by infinite.animateFloat(0f, (2 * PI).toFloat(), infiniteRepeatable(tween(if (playing) 1600 else 4500, easing = LinearEasing)), label = "phase")
+    Canvas(modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF030509))) {
+        val w = size.width; val h = size.height; val cx = w / 2; val cy = h / 2
         when (mode) {
-            VisualMode.SPECTRUM -> {
-                val count = 42
-                val gap = w * 0.006f
-                val barWidth = (w - gap * (count + 1)) / count
-                repeat(count) { i ->
-                    val signal = spectrum.getOrElse(i * spectrum.size / count) { 0f }
-                    val smooth = if (playing) signal else 0.05f + 0.035f * (sin(i * 0.4f + t) + 1f)
-                    val barHeight = h * (0.08f + smooth * 0.82f)
-                    val x = gap + i * (barWidth + gap)
-                    drawRoundRect(
-                        color = if (i % 4 == 0) Cyan.copy(alpha = 0.88f) else Accent.copy(alpha = 0.9f),
-                        topLeft = androidx.compose.ui.geometry.Offset(x, centerY - barHeight / 2f),
-                        size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
-                    )
-                }
+            VisualMode.SPECTRUM -> repeat(48) { i ->
+                val amp = spectrum.getOrElse(i) { 0f }.let { if (playing) it else .06f + .04f * (sin(t + i) + 1f) }
+                val bw = w / 70f; val bh = h * (.08f + amp * .85f)
+                drawRoundRect(if (i % 5 == 0) Cyan else Red, androidx.compose.ui.geometry.Offset(i * w / 48f, cy - bh/2), androidx.compose.ui.geometry.Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(bw))
             }
-            VisualMode.COSMOS -> {
-                repeat(95) { i ->
-                    val x = ((i * 73) % 997) / 997f * w
-                    val y = ((i * 137) % 991) / 991f * h
-                    val twinkle = (0.35f + 0.65f * ((sin(t * 2f + i) + 1f) / 2f))
-                    val drift = (sin(t * 0.35f + i * 0.7f) * 5f)
-                    drawCircle(
-                        color = if (i % 9 == 0) Cyan.copy(alpha = twinkle) else Color.White.copy(alpha = twinkle),
-                        radius = if (i % 9 == 0) 2.3f else 1.1f,
-                        center = androidx.compose.ui.geometry.Offset(x + drift, y)
-                    )
-                }
-                val energy = spectrum.take(12).average().toFloat().coerceIn(0f, 1f)
-                drawCircle(Accent.copy(alpha = 0.10f + energy * 0.25f), radius = h * (0.28f + energy * 0.12f), center = androidx.compose.ui.geometry.Offset(centerX, centerY))
-                drawCircle(Cyan.copy(alpha = 0.2f + energy * 0.45f), radius = h * (0.18f + energy * 0.07f), center = androidx.compose.ui.geometry.Offset(centerX, centerY), style = Stroke(width = 1.5f + energy * 3f))
+            VisualMode.COSMOS -> repeat(110) { i ->
+                val x = ((i * 71) % 997) / 997f * w; val y = ((i * 139) % 991) / 991f * h
+                drawCircle(if (i % 8 == 0) Cyan else Color.White, 1f + (sin(t + i) + 1f), androidx.compose.ui.geometry.Offset(x + sin(t+i)*4, y))
+                val energy = spectrum.average().coerceIn(0f,1f)
+                drawCircle(Red.copy(alpha = .12f + energy*.25f), h*(.18f+energy*.1f), androidx.compose.ui.geometry.Offset(cx,cy), style = Stroke(2f))
             }
-            VisualMode.GALAXY -> {
-                repeat(5) { ring ->
-                    drawCircle(
-                        color = (if (ring % 2 == 0) Violet else Cyan).copy(alpha = 0.16f + ring * 0.035f),
-                        radius = h * (0.12f + ring * 0.075f),
-                        center = androidx.compose.ui.geometry.Offset(centerX, centerY),
-                        style = Stroke(width = 1.4f)
-                    )
-                }
-                repeat(150) { i ->
-                    val angle = i * 2.399f + t * (if (i % 2 == 0) 0.55f else -0.35f)
-                    val energy = spectrum.getOrElse(i % spectrum.size) { 0f }
-                    val radius = h * (0.025f + (i % 50) / 50f * 0.34f + energy * 0.09f)
-                    val x = centerX + cos(angle) * radius
-                    val y = centerY + sin(angle) * radius * 0.48f
-                    drawCircle(
-                        color = if (i % 5 == 0) Cyan.copy(alpha = 0.9f) else Violet.copy(alpha = 0.65f),
-                        radius = if (i % 7 == 0) 2f else 1.1f,
-                        center = androidx.compose.ui.geometry.Offset(x, y)
-                    )
-                }
-                drawCircle(Accent.copy(alpha = 0.75f), radius = 5f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+            VisualMode.GALAXY -> repeat(160) { i ->
+                val a = i * 2.399f + t * .45f; val r = h * (.03f + (i%50)/50f*.4f + spectrum.getOrElse(i%48){0f}*.08f)
+                drawCircle(if (i%4==0) Cyan else Purple, if(i%7==0) 2f else 1f, androidx.compose.ui.geometry.Offset(cx+cos(a)*r,cy+sin(a)*r*.48f))
             }
-            VisualMode.PULSE -> {
-                repeat(6) { ring ->
-                    val energy = spectrum.getOrElse(ring * 6) { 0f }
-                    val phase = ((t / (2f * PI).toFloat() + ring / 6f) % 1f)
-                    val radius = h * (0.08f + phase * 0.48f + energy * 0.14f)
-                    drawCircle(
-                        color = (if (ring % 2 == 0) Accent else Cyan).copy(alpha = (1f - phase) * 0.72f),
-                        radius = radius,
-                        center = androidx.compose.ui.geometry.Offset(centerX, centerY),
-                        style = Stroke(width = 2.2f)
-                    )
-                }
-                drawCircle(Color.White.copy(alpha = 0.8f), radius = 4f, center = androidx.compose.ui.geometry.Offset(centerX, centerY))
+            VisualMode.PULSE -> repeat(7) { i ->
+                val phase = ((t/(2*PI).toFloat()+i/7f)%1f); drawCircle((if(i%2==0) Red else Cyan).copy(alpha=1f-phase), h*(.08f+phase*.48f), androidx.compose.ui.geometry.Offset(cx,cy), style=Stroke(2.5f))
             }
-            VisualMode.WAVES -> {
-                repeat(5) { line ->
-                    val path = androidx.compose.ui.graphics.Path()
-                    val energy = spectrum.getOrElse(line * 8) { 0f }
-                    val amplitude = h * (0.07f + line * 0.035f + energy * 0.13f)
-                    for (step in 0..100) {
-                        val x = w * step / 100f
-                        val signal = spectrum.getOrElse((step * spectrum.size / 101 + line * 3) % spectrum.size) { 0f }
-                        val y = centerY + sin(step * 0.105f + t * (1f + line * 0.12f) + line) * amplitude * (0.55f + signal * 1.1f)
-                        if (step == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    drawPath(
-                        path = path,
-                        color = (if (line % 2 == 0) Accent else Cyan).copy(alpha = 0.8f - line * 0.1f),
-                        style = Stroke(width = 2.2f, cap = StrokeCap.Round)
-                    )
+            VisualMode.WAVES -> repeat(5) { line ->
+                val p = androidx.compose.ui.graphics.Path()
+                for (xStep in 0..120) {
+                    val x = w*xStep/120f; val amp = h*(.08f+line*.035f+spectrum.getOrElse(line*8){0f}*.12f)
+                    val y = cy + sin(xStep*.11f+t*(1f+line*.1f)+line)*amp
+                    if (xStep==0) p.moveTo(x,y) else p.lineTo(x,y)
                 }
+                drawPath(p, if(line%2==0) Red else Cyan, style=Stroke(2.2f, cap=StrokeCap.Round))
             }
         }
     }
 }
-
+private fun queryName(context: Context, uri: Uri): String {
+    var name = uri.lastPathSegment ?: "Audio track"
+    runCatching { context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name } }
+    return name
+}
 private fun formatTime(ms: Float): String {
-    val total = (ms / 1000).toInt().coerceAtLeast(0)
-    return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
+    val sec = (ms / 1000).toInt().coerceAtLeast(0)
+    return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
 }

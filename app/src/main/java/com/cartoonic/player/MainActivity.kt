@@ -225,6 +225,17 @@ private fun CartoonicApp(
                             Text(if (playing) "● LIVE" else "STANDBY", color = Red, fontSize = 9.sp)
                         }
                         AudioVisual(mode, playing, spectrum, presetIndex, Modifier.weight(1f).fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("VISUAL PRESET  ${presetIndex + 1}/256", color = Grey, fontSize = 8.sp, modifier = Modifier.weight(1f))
+                            Text("‹", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable {
+                                presetIndex = (presetIndex + 255) % 256
+                                prefs.edit().putInt("visual_preset", presetIndex).apply()
+                            }.padding(horizontal = 10.dp))
+                            Text("›", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable {
+                                presetIndex = (presetIndex + 1) % 256
+                                prefs.edit().putInt("visual_preset", presetIndex).apply()
+                            }.padding(horizontal = 10.dp))
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             VisualMode.values().forEach { item ->
                                 val active = item == mode

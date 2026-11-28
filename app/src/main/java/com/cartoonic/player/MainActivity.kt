@@ -201,7 +201,7 @@ private fun CartoonicApp(
             Column(Modifier.weight(1.15f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("CARTOONIC", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                        Text("CAR TUNING KZ", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
                         Text("PREMIUM CAR AUDIO  •  PLAYER", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
                     Text("LOCAL • USB", color = Grey, fontSize = 9.sp)

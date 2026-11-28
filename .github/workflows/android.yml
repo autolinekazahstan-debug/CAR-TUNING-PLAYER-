@@ -38,7 +38,7 @@ jobs:
       - name: Install Android SDK packages
         run: |
           set -euxo pipefail
-          yes | sdkmanager --licenses
+          yes | sdkmanager --licenses || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
           sdkmanager --list_installed
 

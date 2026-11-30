@@ -152,6 +152,8 @@ private fun CartoonicApp(
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(1f) }
     var screen by remember { mutableStateOf("LIBRARY") }
+    var shuffleEnabled by remember { mutableStateOf(prefs.getBoolean("shuffle_enabled", false)) }
+    var repeatMode by remember { mutableIntStateOf(prefs.getInt("repeat_mode", Player.REPEAT_MODE_OFF).coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)) }
     var mode by remember { mutableStateOf(runCatching { VisualMode.valueOf(prefs.getString("mode", "SPECTRUM")!!) }.getOrDefault(VisualMode.SPECTRUM)) }
     var presetIndex by remember { mutableIntStateOf(prefs.getInt("visual_preset", 0).coerceIn(0, 255)) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
@@ -207,10 +209,20 @@ private fun CartoonicApp(
     }
     LaunchedEffect(tracks) { saveTracks(prefs, tracks) }
     LaunchedEffect(current) { prefs.edit().putInt("current_track", current).apply() }
+    LaunchedEffect(shuffleEnabled) {
+        player.shuffleModeEnabled = shuffleEnabled
+        prefs.edit().putBoolean("shuffle_enabled", shuffleEnabled).apply()
+    }
+    LaunchedEffect(repeatMode) {
+        player.repeatMode = repeatMode
+        prefs.edit().putInt("repeat_mode", repeatMode).apply()
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { playing = value }
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleEnabled = enabled }
+            override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
             override fun onPlayerError(error: PlaybackException) {
                 playing = false
                 playbackError = "Не удалось открыть файл. Проверь USB-накопитель и формат аудио."
@@ -233,6 +245,8 @@ private fun CartoonicApp(
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(player) {
+        player.shuffleModeEnabled = shuffleEnabled
+        player.repeatMode = repeatMode
         bands = readBands()
         gains = readGains().ifEmpty { bands.map { 0f } }
         preampDb = readPreamp()

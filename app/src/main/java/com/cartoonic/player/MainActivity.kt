@@ -7,8 +7,6 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
-import android.media.audiofx.Equalizer
-import android.media.audiofx.Visualizer
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -46,7 +44,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
-import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
@@ -66,13 +63,13 @@ private enum class VisualMode(val label: String) { SPECTRUM("СПЕКТР"), COS
 class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
     private var isPlaybackServiceBound = false
-    private var eq: Equalizer? = null
-    private var visualizer: Visualizer? = null
+    private var playbackBinder: PlaybackService.LocalBinder? = null
     private val fft = mutableStateOf(FloatArray(48))
 
     private val playbackConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as? PlaybackService.LocalBinder ?: return
+            playbackBinder = binder
             player = binder.getPlayer()
             player?.let { activePlayer ->
                 setContent {
@@ -85,6 +82,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             player = null
+            playbackBinder = null
         }
     }
 
@@ -104,45 +102,26 @@ class MainActivity : ComponentActivity() {
         isPlaybackServiceBound = bindService(bindIntent, playbackConnection, Context.BIND_AUTO_CREATE)
     }
     private fun attachEq() {
-        val id = player?.audioSessionId ?: 0
-        if (id <= 0) { Handler(Looper.getMainLooper()).postDelayed({ attachEq() }, 300); return }
-        runCatching { eq?.release(); eq = Equalizer(0, id).apply { enabled = true } }
+        if (playbackBinder?.attachEqualizer() != true) {
+            Handler(Looper.getMainLooper()).postDelayed({ if (player != null) attachEq() }, 300)
+        }
     }
+
     private fun attachVisualizer() {
-        val id = player?.audioSessionId ?: 0
-        if (id <= 0) { Handler(Looper.getMainLooper()).postDelayed({ attachVisualizer() }, 300); return }
-        runCatching {
-            visualizer?.release()
-            val v = Visualizer(id)
-            v.captureSize = Visualizer.getCaptureSizeRange()[1]
-            v.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(v: Visualizer, waveform: ByteArray, rate: Int) {}
-                override fun onFftDataCapture(v: Visualizer, data: ByteArray, rate: Int) {
-                    val out = FloatArray(48)
-                    for (i in out.indices) {
-                        val bin = (i + 1).coerceAtMost(data.size / 2 - 1)
-                        val re = data[bin * 2].toInt()
-                        val im = data[bin * 2 + 1].toInt()
-                        out[i] = (kotlin.math.sqrt((re * re + im * im).toFloat()) / 120f).coerceIn(0f, 1f)
-                    }
-                    fft.value = out
-                }
-            }, Visualizer.getMaxCaptureRate() / 2, false, true)
-            v.enabled = true
-            visualizer = v
+        val attached = playbackBinder?.attachVisualizer { values -> fft.value = values } == true
+        if (!attached) {
+            Handler(Looper.getMainLooper()).postDelayed({ if (player != null) attachVisualizer() }, 300)
         }
     }
-    private fun setEqBand(band: Short, value: Short) { runCatching { eq?.setBandLevel(band, value) } }
-    private fun eqBands(): List<Pair<String, IntRange>> = runCatching {
-        val e = eq ?: return emptyList()
-        val range = e.bandLevelRange
-        (0 until e.numberOfBands.toInt()).map { i ->
-            val hz = e.getCenterFreq(i.toShort()) / 1000f
-            String.format(Locale.US, "%.1f kHz", hz / 1000f) to (range[0].toInt()..range[1].toInt())
-        }
-    }.getOrDefault(emptyList())
+
+    private fun setEqBand(band: Short, value: Short) {
+        playbackBinder?.setEqualizerBand(band, value)
+    }
+
+    private fun eqBands(): List<Pair<String, IntRange>> = playbackBinder?.readEqualizerBands() ?: emptyList()
+
     override fun onDestroy() {
-        runCatching { visualizer?.release(); eq?.release() }
+        playbackBinder?.releaseVisualizer()
         if (isPlaybackServiceBound) unbindService(playbackConnection)
         super.onDestroy()
     }

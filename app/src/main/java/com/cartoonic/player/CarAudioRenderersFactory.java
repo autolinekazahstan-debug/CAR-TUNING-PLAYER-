@@ -26,7 +26,7 @@ public final class CarAudioRenderersFactory extends DefaultRenderersFactory {
         AudioProcessor[] processors = { new CarDspAudioProcessor(dsp) };
         return new DefaultAudioSink.Builder(context)
                 .setAudioProcessors(processors)
-                .setEnableFloatOutput(true)
+                .setEnableFloatOutput(enableFloatOutput)
                 .build();
     }
 }

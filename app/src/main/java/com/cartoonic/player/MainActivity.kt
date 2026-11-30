@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -532,11 +533,15 @@ private fun readM3uPlaylist(context: Context, uri: Uri): List<Track> {
                     line.startsWith("#") -> Unit
                     else -> {
                         val trackUri = runCatching { Uri.parse(line) }.getOrNull()
-                        val supportedScheme = trackUri?.scheme in setOf("content", "file")
+                        val scheme = trackUri?.scheme
+                        val supportedScheme = scheme == "content" || scheme == "file"
                         if (trackUri != null && supportedScheme) {
                             val accessible = runCatching {
-                                context.contentResolver.openFileDescriptor(trackUri, "r")?.use { }
-                                true
+                                if (scheme == "file") {
+                                    trackUri.path?.let { File(it).canRead() } == true
+                                } else {
+                                    context.contentResolver.openFileDescriptor(trackUri, "r")?.use { true } ?: false
+                                }
                             }.getOrDefault(false)
                             if (accessible) {
                                 val name = pendingTitle ?: trackUri.lastPathSegment?.substringAfterLast('/') ?: "Аудиофайл"
@@ -557,7 +562,7 @@ private fun writeM3uPlaylist(context: Context, uri: Uri, tracks: List<Track>): B
     output.bufferedWriter(Charsets.UTF_8).use { writer ->
         writer.appendLine("#EXTM3U")
         tracks.forEach { track ->
-            val safeTitle = track.name.replace("\\n", " ").replace("\\r", " ")
+            val safeTitle = track.name.replace('\n', ' ').replace('\r', ' ')
             writer.appendLine("#EXTINF:-1,$safeTitle")
             writer.appendLine(track.uri.toString())
         }

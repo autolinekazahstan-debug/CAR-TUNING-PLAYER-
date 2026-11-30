@@ -63,8 +63,13 @@ class PlaybackService : MediaSessionService() {
         val effect = equalizer ?: return emptyList()
         val range = effect.bandLevelRange
         (0 until effect.numberOfBands.toInt()).map { index ->
-            val hz = effect.getCenterFreq(index.toShort()) / 1000f
-            String.format(Locale.US, "%.1f кГц", hz / 1000f) to (range[0].toInt()..range[1].toInt())
+            val frequencyHz = effect.getCenterFreq(index.toShort()) / 1000
+            val label = if (frequencyHz < 1000) {
+                "$frequencyHz Гц"
+            } else {
+                String.format(Locale.US, "%.1f кГц", frequencyHz / 1000f)
+            }
+            label to (range[0].toInt()..range[1].toInt())
         }
     }.getOrDefault(emptyList())
 

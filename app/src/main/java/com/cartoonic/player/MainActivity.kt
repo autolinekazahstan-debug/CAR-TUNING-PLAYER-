@@ -323,6 +323,24 @@ private fun CartoonicApp(
                         TransportButton("■", "СТОП") { player.pause(); player.seekTo(0); playing = false }
                         TransportButton("⏭", "ДАЛЕЕ") { if (tracks.isNotEmpty()) playIndex(current + 1) }
                     }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Text(if (shuffleEnabled) "ПЕРЕМЕШАТЬ: ВКЛ" else "ПЕРЕМЕШАТЬ: ВЫКЛ",
+                            color = if (shuffleEnabled) Red else Grey, fontSize = 8.sp,
+                            modifier = Modifier.clickable { shuffleEnabled = !shuffleEnabled }.padding(5.dp))
+                        val repeatLabel = when (repeatMode) {
+                            Player.REPEAT_MODE_ONE -> "ПОВТОР: ОДИН"
+                            Player.REPEAT_MODE_ALL -> "ПОВТОР: ВСЁ"
+                            else -> "ПОВТОР: ВЫКЛ"
+                        }
+                        Text(repeatLabel, color = if (repeatMode == Player.REPEAT_MODE_OFF) Grey else Red, fontSize = 8.sp,
+                            modifier = Modifier.clickable {
+                                repeatMode = when (repeatMode) {
+                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                    else -> Player.REPEAT_MODE_OFF
+                                }
+                            }.padding(5.dp))
+                    }
                 }
             }
             Column(Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp)) {

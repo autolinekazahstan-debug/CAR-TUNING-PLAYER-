@@ -42,9 +42,13 @@ import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -139,6 +143,9 @@ private fun CartoonicApp(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cartoonic_player", Context.MODE_PRIVATE) }
+    val scope = rememberCoroutineScope()
+    var isScanning by remember { mutableStateOf(false) }
+    var playbackError by remember { mutableStateOf<String?>(null) }
     var tracks by remember { mutableStateOf(loadSavedTracks(prefs)) }
     var current by remember { mutableIntStateOf(prefs.getInt("current_track", -1).coerceAtLeast(-1)) }
     var title by remember { mutableStateOf(tracks.getOrNull(current)?.name ?: "Добавьте музыку") }
@@ -159,6 +166,7 @@ private fun CartoonicApp(
         current = safe
         prefs.edit().putInt("current_track", safe).apply()
         title = tracks[safe].name
+        playbackError = null
         player.setMediaItems(tracks.map { track -> MediaItem.Builder().setUri(track.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(track.name).build()).build() }, safe, 0L)
         player.prepare()
         player.play()
@@ -167,31 +175,36 @@ private fun CartoonicApp(
     }
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) {
-            val additions = uris.mapNotNull { uri ->
-                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-                val name = queryName(context, uri)
-                Track(uri, name)
+            scope.launch {
+                isScanning = true
+                try {
+                    val additions = withContext(Dispatchers.IO) {
+                        uris.mapNotNull { uri ->
+                            runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                            Track(uri, queryName(context, uri))
+                        }
+                    }
+                    tracks = (tracks + additions).distinctBy { it.uri }
+                    if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
+                } finally {
+                    isScanning = false
+                }
             }
-            tracks = (tracks + additions).distinctBy { it.uri }
-            if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
         }
     }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) {
             runCatching { context.contentResolver.takePersistableUriPermission(tree, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-            val found = mutableListOf<Track>()
-            fun scan(folder: DocumentFile, depth: Int) {
-                if (depth > 8) return
-                folder.listFiles().forEach { file ->
-                    if (file.isDirectory) scan(file, depth + 1)
-                    else if (file.isFile && (file.type?.startsWith("audio/") == true || file.name?.matches(Regex("(?i).*\\.(mp3|flac|wav|m4a|aac|ogg|opus|wma)$")) == true)) {
-                        found.add(Track(file.uri, file.name ?: "Аудиофайл"))
-                    }
+            scope.launch {
+                isScanning = true
+                try {
+                    val found = withContext(Dispatchers.IO) { scanAudioFolder(context, tree) }
+                    tracks = (tracks + found).distinctBy { it.uri }
+                    if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
+                } finally {
+                    isScanning = false
                 }
             }
-            runCatching { DocumentFile.fromTreeUri(context, tree)?.let { scan(it, 0) } }
-            tracks = (tracks + found).distinctBy { it.uri }
-            if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
         }
     }
     LaunchedEffect(tracks) { saveTracks(prefs, tracks) }
@@ -200,6 +213,10 @@ private fun CartoonicApp(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { playing = value }
+            override fun onPlayerError(error: PlaybackException) {
+                playing = false
+                playbackError = "Не удалось открыть файл. Проверь USB-накопитель и формат аудио."
+            }
             override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
                 current = player.currentMediaItemIndex
                 title = tracks.getOrNull(current)?.name ?: item?.mediaMetadata?.title?.toString() ?: title
@@ -250,7 +267,7 @@ private fun CartoonicApp(
                             }
                             Text("СЕЙЧАС ИГРАЕТ", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(if (playing) "ВОСПРОИЗВЕДЕНИЕ" else "ГОТОВ", color = Grey, fontSize = 9.sp)
+                            Text(playbackError ?: if (playing) "ВОСПРОИЗВЕДЕНИЕ" else "ГОТОВ", color = if (playbackError != null) Red else Grey, fontSize = 9.sp, maxLines = 2)
                         }
                     }
                     Column(Modifier.weight(1.5f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -310,8 +327,8 @@ private fun CartoonicApp(
                     Text("ФОНОТЕКА  •  ${tracks.size} ТРЕКОВ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { multiPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red), contentPadding = PaddingValues(4.dp)) { Text("+ ФАЙЛЫ", fontSize = 10.sp) }
-                        Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) { Text("+ USB / ПАПКА", fontSize = 10.sp) }
+                        Button(onClick = { multiPicker.launch(arrayOf("audio/*")) }, enabled = !isScanning, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red), contentPadding = PaddingValues(4.dp)) { Text(if (isScanning) "ПОИСК…" else "+ ФАЙЛЫ", fontSize = 10.sp) }
+                        Button(onClick = { folderPicker.launch(null) }, enabled = !isScanning, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) { Text(if (isScanning) "ПОИСК…" else "+ USB / ПАПКА", fontSize = 10.sp) }
                     }
                     Spacer(Modifier.height(8.dp))
                     if (tracks.isEmpty()) {
@@ -395,6 +412,23 @@ private fun formatTime(ms: Float): String {
     return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
 }
 
+
+private fun scanAudioFolder(context: Context, tree: Uri): List<Track> {
+    val found = mutableListOf<Track>()
+    fun scan(folder: DocumentFile, depth: Int) {
+        if (depth > 8) return
+        folder.listFiles().forEach { file ->
+            if (file.isDirectory) {
+                scan(file, depth + 1)
+            } else if (file.isFile && (file.type?.startsWith("audio/") == true ||
+                    file.name?.matches(Regex("(?i).*\\\\.(mp3|flac|wav|m4a|aac|ogg|opus|wma)$")) == true)) {
+                found.add(Track(file.uri, file.name ?: "Аудиофайл"))
+            }
+        }
+    }
+    runCatching { DocumentFile.fromTreeUri(context, tree)?.let { scan(it, 0) } }
+    return found
+}
 
 private fun loadSavedTracks(prefs: android.content.SharedPreferences): List<Track> = runCatching {
     val saved = JSONArray(prefs.getString("saved_tracks", "[]"))

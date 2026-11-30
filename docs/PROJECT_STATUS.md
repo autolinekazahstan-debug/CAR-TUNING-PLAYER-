@@ -15,6 +15,7 @@ Last updated: 2026-11-30
 - DSP supports PCM 16-bit and PCM float, sample-rate-aware coefficients, smoothed band changes, preamp and soft clipping protection.
 - The EQ UI controls the app-owned DSP, not the device Equalizer.
 - Band gains and preamp are persisted in private app preferences.
+- A dedicated queue view is available; shuffle and repeat-off/all/one modes are persisted and exposed to the MediaSession player.
 - The visualizer still uses Android's session Visualizer effect and therefore depends on RECORD_AUDIO permission and device support.
 
 ## Automated validation
@@ -28,7 +29,7 @@ Last updated: 2026-11-30
 
 1. Test playback, audio focus, headset/Bluetooth routing, screen-off playback and USB removal on real Android devices.
 2. Remove the microphone permission dependency from the music visualizer by analyzing the PCM stream in the DSP path.
-3. Add a visible queue, repeat/shuffle, playlist creation/import/export and M3U support.
+3. Add playlist creation/import/export and M3U support; queue display and repeat/shuffle are now present.
 4. Add album/artist metadata, artwork, sorting and library search.
 5. Expand DSP with parametric filters, bass processing, stereo controls and more advanced dynamics, each with automated signal tests.
 6. Measure latency, CPU, clipping, dropouts and thermal behavior on representative car head units.

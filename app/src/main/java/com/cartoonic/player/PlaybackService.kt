@@ -21,6 +21,7 @@ class PlaybackService : MediaSessionService() {
     private var exoPlayer: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private val dsp = CarDspProcessor()
+    private val dspPrefs by lazy { getSharedPreferences("car_dsp_settings", MODE_PRIVATE) }
     private var visualizer: Visualizer? = null
 
     inner class LocalBinder : Binder() {
@@ -28,7 +29,7 @@ class PlaybackService : MediaSessionService() {
         fun readEqualizerBands(): List<Pair<String, IntRange>> = this@PlaybackService.readEqualizerBands()
         fun readEqualizerGains(): List<Float> = (0 until CarDspProcessor.BANDS).map { dsp.getBandGainDb(it) }
         fun setEqualizerBand(band: Short, value: Short) = this@PlaybackService.setEqualizerBand(band, value)
-        fun setDspPreampDb(value: Float) = dsp.setPreampDb(value)
+        fun setDspPreampDb(value: Float) = this@PlaybackService.setDspPreampDb(value)
         fun getDspPreampDb(): Float = dsp.getPreampDb()
         fun attachVisualizer(onFft: (FloatArray) -> Unit): Boolean = this@PlaybackService.attachVisualizer(onFft)
         fun releaseVisualizer() = this@PlaybackService.releaseVisualizer()
@@ -38,6 +39,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        restoreDspSettings()
         val player = ExoPlayer.Builder(this, CarAudioRenderersFactory(this, dsp))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
@@ -65,8 +67,26 @@ class PlaybackService : MediaSessionService() {
             label to (-1200..1200)
         }
 
+    private fun restoreDspSettings() {
+        for (band in 0 until CarDspProcessor.BANDS) {
+            dsp.setBandGainDb(band, dspPrefs.getFloat("band_$band", 0f))
+        }
+        dsp.setPreampDb(dspPrefs.getFloat("preamp_db", 0f))
+    }
+
     private fun setEqualizerBand(band: Short, value: Short) {
-        runCatching { dsp.setBandGainDb(band.toInt(), value / 100f) }
+        val index = band.toInt()
+        val gainDb = (value / 100f).coerceIn(-12f, 12f)
+        runCatching {
+            dsp.setBandGainDb(index, gainDb)
+            dspPrefs.edit().putFloat("band_$index", gainDb).apply()
+        }
+    }
+
+    private fun setDspPreampDb(value: Float) {
+        val bounded = value.coerceIn(-12f, 6f)
+        dsp.setPreampDb(bounded)
+        dspPrefs.edit().putFloat("preamp_db", bounded).apply()
     }
 
     private fun attachVisualizer(onFft: (FloatArray) -> Unit): Boolean {

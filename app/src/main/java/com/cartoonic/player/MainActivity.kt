@@ -315,13 +315,13 @@ private fun CartoonicApp(
                         Text(formatTime(position), color = Grey, fontSize = 9.sp); Text(formatTime(duration), color = Grey, fontSize = 9.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        TransportButton("⏮", "НАЗАД") { if (tracks.isNotEmpty()) playIndex(if (current <= 0) tracks.lastIndex else current - 1) }
+                        TransportButton("⏮", "НАЗАД") { if (player.mediaItemCount > 0) player.seekToPreviousMediaItem() else if (tracks.isNotEmpty()) playIndex(0) }
                         TransportButton(if (playing) "Ⅱ" else "▶", if (playing) "ПАУЗА" else "ПУСК", true) {
                             if (player.mediaItemCount == 0 && tracks.isNotEmpty()) playIndex(current.coerceAtLeast(0))
                             else if (playing) player.pause() else player.play()
                         }
                         TransportButton("■", "СТОП") { player.pause(); player.seekTo(0); playing = false }
-                        TransportButton("⏭", "ДАЛЕЕ") { if (tracks.isNotEmpty()) playIndex(current + 1) }
+                        TransportButton("⏭", "ДАЛЕЕ") { if (player.mediaItemCount > 0) player.seekToNextMediaItem() else if (tracks.isNotEmpty()) playIndex(0) }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         Text(if (shuffleEnabled) "ПЕРЕМЕШАТЬ: ВКЛ" else "ПЕРЕМЕШАТЬ: ВЫКЛ",

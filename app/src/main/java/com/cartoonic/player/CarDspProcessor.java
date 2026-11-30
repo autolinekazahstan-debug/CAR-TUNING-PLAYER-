@@ -35,7 +35,7 @@ public final class CarDspProcessor {
         return CENTER_HZ[band];
     }
 
-    public void configureSampleRate(int rate) {
+    public synchronized void configureSampleRate(int rate) {
         if (rate <= 0 || rate == sampleRate) return;
         sampleRate = rate;
         float[] currentGains = gainsDb;
@@ -45,7 +45,7 @@ public final class CarDspProcessor {
         }
     }
 
-    public void setBandGainDb(int band, float db) {
+    public synchronized void setBandGainDb(int band, float db) {
         checkBand(band);
         float bounded = clamp(db, -12f, 12f);
         float[] next = gainsDb.clone();

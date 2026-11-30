@@ -43,6 +43,8 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -55,7 +57,7 @@ private val Grey = Color(0xFF9299A3)
 private val Cyan = Color(0xFF42D9FF)
 private val Purple = Color(0xFF9B78FF)
 private data class Track(val uri: Uri, val name: String)
-private enum class VisualMode(val label: String) { SPECTRUM("SPECTRUM"), COSMOS("COSMOS"), GALAXY("GALAXY"), PULSE("PULSE"), WAVES("WAVES") }
+private enum class VisualMode(val label: String) { SPECTRUM("СПЕКТР"), COSMOS("КОСМОС"), GALAXY("ГАЛАКТИКА"), PULSE("ПУЛЬС"), WAVES("ВОЛНЫ") }
 
 class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
@@ -119,9 +121,9 @@ private fun CartoonicApp(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cartoonic_player", Context.MODE_PRIVATE) }
-    var tracks by remember { mutableStateOf(emptyList<Track>()) }
-    var current by remember { mutableIntStateOf(-1) }
-    var title by remember { mutableStateOf("Добавьте музыку") }
+    var tracks by remember { mutableStateOf(loadSavedTracks(prefs)) }
+    var current by remember { mutableIntStateOf(prefs.getInt("current_track", -1).coerceAtLeast(-1)) }
+    var title by remember { mutableStateOf(tracks.getOrNull(current)?.name ?: "Добавьте музыку") }
     var playing by remember { mutableStateOf(false) }
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(1f) }
@@ -137,6 +139,7 @@ private fun CartoonicApp(
         if (tracks.isEmpty()) return
         val safe = ((index % tracks.size) + tracks.size) % tracks.size
         current = safe
+        prefs.edit().putInt("current_track", safe).apply()
         title = tracks[safe].name
         player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, safe, 0L)
         player.prepare()
@@ -173,6 +176,9 @@ private fun CartoonicApp(
             if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
         }
     }
+    LaunchedEffect(tracks) { saveTracks(prefs, tracks) }
+    LaunchedEffect(current) { prefs.edit().putInt("current_track", current).apply() }
+
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { playing = value }
@@ -203,9 +209,9 @@ private fun CartoonicApp(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("CAR TUNING KZ", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                        Text("PREMIUM CAR AUDIO  •  PLAYER", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("ПРЕМИАЛЬНЫЙ АВТОЗВУК  •  ПЛЕЕР", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                     }
-                    Text("LOCAL • USB", color = Grey, fontSize = 9.sp)
+                    Text("ТЕЛЕФОН • USB", color = Grey, fontSize = 9.sp)
                 }
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Box(Modifier.weight(0.72f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel), contentAlignment = Alignment.Center) {
@@ -213,20 +219,20 @@ private fun CartoonicApp(
                             Box(Modifier.size(112.dp).clip(RoundedCornerShape(18.dp)).background(Panel2), contentAlignment = Alignment.Center) {
                                 Text("♫", color = Red, fontSize = 64.sp, fontWeight = FontWeight.Black)
                             }
-                            Text("NOW PLAYING", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("СЕЙЧАС ИГРАЕТ", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                             Text(title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(if (playing) "PLAYING" else "READY", color = Grey, fontSize = 9.sp)
+                            Text(if (playing) "ВОСПРОИЗВЕДЕНИЕ" else "ГОТОВ", color = Grey, fontSize = 9.sp)
                         }
                     }
                     Column(Modifier.weight(1.5f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("LIVE VISUALIZER", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                            Text("ЖИВАЯ ВИЗУАЛИЗАЦИЯ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                             Spacer(Modifier.weight(1f))
-                            Text(if (playing) "● LIVE" else "STANDBY", color = Red, fontSize = 9.sp)
+                            Text(if (playing) "● РЕАКЦИЯ" else "ОЖИДАНИЕ", color = Red, fontSize = 9.sp)
                         }
                         AudioVisual(mode, playing, spectrum, presetIndex, Modifier.weight(1f).fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("VISUAL PRESET  ${presetIndex + 1}/256", color = Grey, fontSize = 8.sp, modifier = Modifier.weight(1f))
+                            Text("ОФОРМЛЕНИЕ  ${presetIndex + 1}/256", color = Grey, fontSize = 8.sp, modifier = Modifier.weight(1f))
                             Text("‹", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable {
                                 presetIndex = (presetIndex + 255) % 256
                                 prefs.edit().putInt("visual_preset", presetIndex).apply()
@@ -255,28 +261,28 @@ private fun CartoonicApp(
                         Text(formatTime(position), color = Grey, fontSize = 9.sp); Text(formatTime(duration), color = Grey, fontSize = 9.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        TransportButton("⏮", "PREV") { if (tracks.isNotEmpty()) playIndex(if (current <= 0) tracks.lastIndex else current - 1) }
-                        TransportButton(if (playing) "Ⅱ" else "▶", if (playing) "PAUSE" else "PLAY", true) {
+                        TransportButton("⏮", "НАЗАД") { if (tracks.isNotEmpty()) playIndex(if (current <= 0) tracks.lastIndex else current - 1) }
+                        TransportButton(if (playing) "Ⅱ" else "▶", if (playing) "ПАУЗА" else "ПУСК", true) {
                             if (player.mediaItemCount == 0 && tracks.isNotEmpty()) playIndex(current.coerceAtLeast(0))
                             else if (playing) player.pause() else player.play()
                         }
-                        TransportButton("■", "STOP") { player.pause(); player.seekTo(0); playing = false }
-                        TransportButton("⏭", "NEXT") { if (tracks.isNotEmpty()) playIndex(current + 1) }
+                        TransportButton("■", "СТОП") { player.pause(); player.seekTo(0); playing = false }
+                        TransportButton("⏭", "ДАЛЕЕ") { if (tracks.isNotEmpty()) playIndex(current + 1) }
                     }
                 }
             }
             Column(Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    NavTab("LIBRARY", screen == "LIBRARY") { screen = "LIBRARY" }
-                    NavTab("EQUALIZER", screen == "EQ") { screen = "EQ" }
+                    NavTab("МУЗЫКА", screen == "LIBRARY") { screen = "LIBRARY" }
+                    NavTab("ЭКВАЛАЙЗЕР", screen == "EQ") { screen = "EQ" }
                 }
                 Spacer(Modifier.height(10.dp))
                 if (screen == "LIBRARY") {
-                    Text("MUSIC LIBRARY  •  ${tracks.size} TRACKS", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("ФОНОТЕКА  •  ${tracks.size} ТРЕКОВ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { multiPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red), contentPadding = PaddingValues(4.dp)) { Text("+ FILES", fontSize = 10.sp) }
-                        Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) { Text("+ USB / FOLDER", fontSize = 10.sp) }
+                        Button(onClick = { multiPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red), contentPadding = PaddingValues(4.dp)) { Text("+ ФАЙЛЫ", fontSize = 10.sp) }
+                        Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) { Text("+ USB / ПАПКА", fontSize = 10.sp) }
                     }
                     Spacer(Modifier.height(8.dp))
                     if (tracks.isEmpty()) {
@@ -297,14 +303,14 @@ private fun CartoonicApp(
                         }
                     }
                 } else {
-                    Text("12-BAND / DEVICE EQUALIZER", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("ЭКВАЛАЙЗЕР УСТРОЙСТВА", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Text("Доступные полосы зависят от аудиосистемы Android", color = Grey, fontSize = 9.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        listOf("FLAT", "BASS", "ROCK", "POP", "JAZZ").forEach { preset ->
+                        listOf("РОВНО", "БАС", "РОК", "ПОП", "ДЖАЗ").forEach { preset ->
                             Text(preset, color = Color.White, fontSize = 8.sp, modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Panel2).clickable {
-                                val factor = when (preset) { "BASS" -> 0.8f; "ROCK" -> 0.55f; "POP" -> 0.35f; "JAZZ" -> 0.25f; else -> 0f }
-                                gains = bands.mapIndexed { i, _ -> when (preset) { "FLAT" -> 0f; "BASS" -> if (i < bands.size / 3) factor else 0f; "ROCK" -> if (i % 3 == 0) factor else -0.2f; "POP" -> if (i in bands.size/3..(bands.size*2/3)) factor else 0f; else -> if (i > bands.size/2) factor else -0.1f } }
+                                val factor = when (preset) { "БАС" -> 0.8f; "РОК" -> 0.55f; "ПОП" -> 0.35f; "ДЖАЗ" -> 0.25f; else -> 0f }
+                                gains = bands.mapIndexed { i, _ -> when (preset) { "РОВНО" -> 0f; "БАС" -> if (i < bands.size / 3) factor else 0f; "РОК" -> if (i % 3 == 0) factor else -0.2f; "ПОП" -> if (i in bands.size/3..(bands.size*2/3)) factor else 0f; else -> if (i > bands.size/2) factor else -0.1f } }
                                 gains.forEachIndexed { i, g -> bands.getOrNull(i)?.let { b -> val db = (b.second.first + ((g + 1f) / 2f * (b.second.last - b.second.first))).toInt().toShort(); setEqBand(i.toShort(), db) } }
                             }.padding(horizontal = 5.dp, vertical = 7.dp))
                         }
@@ -358,6 +364,26 @@ private fun formatTime(ms: Float): String {
     return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
 }
 
+
+private fun loadSavedTracks(prefs: android.content.SharedPreferences): List<Track> = runCatching {
+    val saved = JSONArray(prefs.getString("saved_tracks", "[]"))
+    buildList {
+        for (i in 0 until saved.length()) {
+            val item = saved.optJSONObject(i) ?: continue
+            val uriText = item.optString("uri")
+            val name = item.optString("name", "Аудиофайл")
+            if (uriText.isNotBlank()) add(Track(Uri.parse(uriText), name))
+        }
+    }
+}.getOrDefault(emptyList())
+
+private fun saveTracks(prefs: android.content.SharedPreferences, tracks: List<Track>) {
+    val saved = JSONArray()
+    tracks.forEach { track ->
+        saved.put(JSONObject().put("uri", track.uri.toString()).put("name", track.name))
+    }
+    prefs.edit().putString("saved_tracks", saved.toString()).apply()
+}
 
 private fun queryName(context: Context, uri: Uri): String {
     val projection = arrayOf(OpenableColumns.DISPLAY_NAME)

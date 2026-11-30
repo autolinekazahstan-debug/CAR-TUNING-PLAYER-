@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
@@ -102,16 +103,19 @@ class MainActivity : ComponentActivity() {
         isPlaybackServiceBound = bindService(bindIntent, playbackConnection, Context.BIND_AUTO_CREATE)
     }
     private fun attachEq() {
-        if (playbackBinder?.attachEqualizer() != true) {
+        if ((player?.audioSessionId ?: 0) <= 0) {
             Handler(Looper.getMainLooper()).postDelayed({ if (player != null) attachEq() }, 300)
+            return
         }
+        playbackBinder?.attachEqualizer()
     }
 
     private fun attachVisualizer() {
-        val attached = playbackBinder?.attachVisualizer { values -> fft.value = values } == true
-        if (!attached) {
+        if ((player?.audioSessionId ?: 0) <= 0) {
             Handler(Looper.getMainLooper()).postDelayed({ if (player != null) attachVisualizer() }, 300)
+            return
         }
+        playbackBinder?.attachVisualizer { values -> fft.value = values }
     }
 
     private fun setEqBand(band: Short, value: Short) {
@@ -155,7 +159,7 @@ private fun CartoonicApp(
         current = safe
         prefs.edit().putInt("current_track", safe).apply()
         title = tracks[safe].name
-        player.setMediaItems(tracks.map { MediaItem.fromUri(it.uri) }, safe, 0L)
+        player.setMediaItems(tracks.map { track -> MediaItem.Builder().setUri(track.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(track.name).build()).build() }, safe, 0L)
         player.prepare()
         player.play()
         attachEq()
@@ -211,7 +215,9 @@ private fun CartoonicApp(
             if (!eqReady && player.audioSessionId > 0) {
                 attachEq()
                 val actual = readBands()
-                if (actual.isNotEmpty()) { bands = actual; gains = actual.map { 0f }; eqReady = true }
+                bands = actual
+                gains = actual.map { 0f }
+                eqReady = true
             }
             delay(350)
         }

@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
             player?.let { activePlayer ->
                 setContent {
                     MaterialTheme {
-                        CartoonicApp(activePlayer, fft.value, ::attachEq, ::attachVisualizer, ::setEqBand, ::eqBands)
+                        CartoonicApp(activePlayer, fft.value, ::attachVisualizer, ::setEqBand, ::eqBands, ::eqGains)
                     }
                 }
             }
@@ -106,14 +106,6 @@ class MainActivity : ComponentActivity() {
         val bindIntent = Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_BIND_LOCAL)
         isPlaybackServiceBound = bindService(bindIntent, playbackConnection, Context.BIND_AUTO_CREATE)
     }
-    private fun attachEq() {
-        if ((player?.audioSessionId ?: 0) <= 0) {
-            Handler(Looper.getMainLooper()).postDelayed({ if (player != null) attachEq() }, 300)
-            return
-        }
-        playbackBinder?.attachEqualizer()
-    }
-
     private fun attachVisualizer() {
         if ((player?.audioSessionId ?: 0) <= 0) {
             Handler(Looper.getMainLooper()).postDelayed({ if (player != null) attachVisualizer() }, 300)
@@ -127,6 +119,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun eqBands(): List<Pair<String, IntRange>> = playbackBinder?.readEqualizerBands() ?: emptyList()
+    private fun eqGains(): List<Float> = playbackBinder?.readEqualizerGains()?.map { (it / 12f).coerceIn(-1f, 1f) } ?: emptyList()
 
     override fun onDestroy() {
         playbackBinder?.releaseVisualizer()
@@ -138,8 +131,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun CartoonicApp(
     player: ExoPlayer, spectrum: FloatArray,
-    attachEq: () -> Unit, attachVisualizer: () -> Unit,
-    setEqBand: (Short, Short) -> Unit, readBands: () -> List<Pair<String, IntRange>>
+    attachVisualizer: () -> Unit,
+    setEqBand: (Short, Short) -> Unit,
+    readBands: () -> List<Pair<String, IntRange>>,
+    readGains: () -> List<Float>
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cartoonic_player", Context.MODE_PRIVATE) }
@@ -157,7 +152,6 @@ private fun CartoonicApp(
     var presetIndex by remember { mutableIntStateOf(prefs.getInt("visual_preset", 0).coerceIn(0, 255)) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
     var gains by remember { mutableStateOf(emptyList<Float>()) }
-    var eqReady by remember { mutableStateOf(false) }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) attachVisualizer() }
     fun playIndex(index: Int) {
@@ -170,7 +164,6 @@ private fun CartoonicApp(
         player.setMediaItems(tracks.map { track -> MediaItem.Builder().setUri(track.uri).setMediaMetadata(MediaMetadata.Builder().setTitle(track.name).build()).build() }, safe, 0L)
         player.prepare()
         player.play()
-        attachEq()
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) attachVisualizer() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
     val multiPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -235,16 +228,11 @@ private fun CartoonicApp(
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(player) {
+        bands = readBands()
+        gains = readGains().ifEmpty { bands.map { 0f } }
         while (true) {
             duration = player.duration.takeIf { it > 0 }?.toFloat() ?: 1f
             position = player.currentPosition.coerceAtLeast(0).toFloat()
-            if (!eqReady && player.audioSessionId > 0) {
-                attachEq()
-                val actual = readBands()
-                bands = actual
-                gains = actual.map { 0f }
-                eqReady = true
-            }
             delay(350)
         }
     }
@@ -349,8 +337,8 @@ private fun CartoonicApp(
                         }
                     }
                 } else {
-                    Text("ЭКВАЛАЙЗЕР УСТРОЙСТВА", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                    Text("Доступные полосы зависят от аудиосистемы Android", color = Grey, fontSize = 9.sp)
+                    Text("СОБСТВЕННЫЙ 10-ПОЛОСНЫЙ ЭКВАЛАЙЗЕР", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Text("Обработка выполняется внутри музыкального плеера", color = Grey, fontSize = 9.sp)
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("РОВНО", "БАС", "РОК", "ПОП", "ДЖАЗ").forEach { preset ->
@@ -363,7 +351,7 @@ private fun CartoonicApp(
                     }
                     Spacer(Modifier.height(10.dp))
                     if (bands.isEmpty()) {
-                        Text("Запусти трек, чтобы подключить системный эквалайзер. Если устройство не предоставляет эффект эквалайзера, полосы недоступны.", color = Grey, fontSize = 11.sp)
+                        Text("Загрузка полос эквалайзера…", color = Grey, fontSize = 11.sp)
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
                             bands.forEachIndexed { i, band ->
@@ -381,7 +369,7 @@ private fun CartoonicApp(
                                 }
                             }
                         }
-                        Text("${bands.size} реальных полос устройства", color = Grey, fontSize = 9.sp)
+                        Text("${bands.size} полос собственной цифровой обработки", color = Grey, fontSize = 9.sp)
                     }
                 }
             }

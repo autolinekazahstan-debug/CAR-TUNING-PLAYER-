@@ -1,7 +1,6 @@
 package com.cartoonic.player
 
 import android.content.Intent
-import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
 import android.os.Binder
 import android.os.IBinder
@@ -21,14 +20,16 @@ import kotlin.math.sqrt
 class PlaybackService : MediaSessionService() {
     private var exoPlayer: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
-    private var equalizer: Equalizer? = null
+    private val dsp = CarDspProcessor()
     private var visualizer: Visualizer? = null
 
     inner class LocalBinder : Binder() {
         fun getPlayer(): ExoPlayer? = exoPlayer
-        fun attachEqualizer(): Boolean = this@PlaybackService.attachEqualizer()
         fun readEqualizerBands(): List<Pair<String, IntRange>> = this@PlaybackService.readEqualizerBands()
+        fun readEqualizerGains(): List<Float> = (0 until CarDspProcessor.BANDS).map { dsp.getBandGainDb(it) }
         fun setEqualizerBand(band: Short, value: Short) = this@PlaybackService.setEqualizerBand(band, value)
+        fun setDspPreampDb(value: Float) = dsp.setPreampDb(value)
+        fun getDspPreampDb(): Float = dsp.preampDb
         fun attachVisualizer(onFft: (FloatArray) -> Unit): Boolean = this@PlaybackService.attachVisualizer(onFft)
         fun releaseVisualizer() = this@PlaybackService.releaseVisualizer()
     }
@@ -37,7 +38,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        val player = ExoPlayer.Builder(this, CarAudioRenderersFactory(this, dsp))
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -53,32 +54,19 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
-    private fun attachEqualizer(): Boolean {
-        val sessionId = exoPlayer?.audioSessionId ?: 0
-        if (sessionId <= 0) return false
-        if (equalizer != null) return true
-        return runCatching {
-            equalizer = Equalizer(0, sessionId).apply { enabled = true }
-            true
-        }.getOrDefault(false)
-    }
-
-    private fun readEqualizerBands(): List<Pair<String, IntRange>> = runCatching {
-        val effect = equalizer ?: return emptyList()
-        val range = effect.bandLevelRange
-        (0 until effect.numberOfBands.toInt()).map { index ->
-            val frequencyHz = effect.getCenterFreq(index.toShort()) / 1000
-            val label = if (frequencyHz < 1000) {
-                "$frequencyHz Гц"
+    private fun readEqualizerBands(): List<Pair<String, IntRange>> =
+        (0 until CarDspProcessor.BANDS).map { index ->
+            val frequencyHz = CarDspProcessor.getBandCenterFrequencyHz(index)
+            val label = if (frequencyHz < 1000f) {
+                String.format(Locale.US, "%.1f Гц", frequencyHz)
             } else {
                 String.format(Locale.US, "%.1f кГц", frequencyHz / 1000f)
             }
-            label to (range[0].toInt()..range[1].toInt())
+            label to (-1200..1200)
         }
-    }.getOrDefault(emptyList())
 
     private fun setEqualizerBand(band: Short, value: Short) {
-        runCatching { equalizer?.setBandLevel(band, value) }
+        runCatching { dsp.setBandGainDb(band.toInt(), value / 100f) }
     }
 
     private fun attachVisualizer(onFft: (FloatArray) -> Unit): Boolean {
@@ -114,8 +102,6 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         releaseVisualizer()
-        runCatching { equalizer?.release() }
-        equalizer = null
         mediaSession?.release()
         mediaSession = null
         exoPlayer?.release()

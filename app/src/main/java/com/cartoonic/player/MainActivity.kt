@@ -1,8 +1,12 @@
 package com.cartoonic.player
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.os.IBinder
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
 import android.net.Uri
@@ -61,13 +65,43 @@ private enum class VisualMode(val label: String) { SPECTRUM("СПЕКТР"), COS
 
 class MainActivity : ComponentActivity() {
     private var player: ExoPlayer? = null
+    private var isPlaybackServiceBound = false
     private var eq: Equalizer? = null
     private var visualizer: Visualizer? = null
     private val fft = mutableStateOf(FloatArray(48))
+
+    private val playbackConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as? PlaybackService.LocalBinder ?: return
+            player = binder.getPlayer()
+            player?.let { activePlayer ->
+                setContent {
+                    MaterialTheme {
+                        CartoonicApp(activePlayer, fft.value, ::attachEq, ::attachVisualizer, ::setEqBand, ::eqBands)
+                    }
+                }
+            }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            player = null
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        player = ExoPlayer.Builder(this).build()
-        setContent { MaterialTheme { CartoonicApp(player!!, fft.value, ::attachEq, ::attachVisualizer, ::setEqBand, ::eqBands) } }
+        setContent {
+            MaterialTheme {
+                Surface(Modifier.fillMaxSize(), color = Bg) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Подключение музыкального движка…", color = Color.White)
+                    }
+                }
+            }
+        }
+        startService(Intent(this, PlaybackService::class.java))
+        val bindIntent = Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_BIND_LOCAL)
+        isPlaybackServiceBound = bindService(bindIntent, playbackConnection, Context.BIND_AUTO_CREATE)
     }
     private fun attachEq() {
         val id = player?.audioSessionId ?: 0
@@ -108,7 +142,8 @@ class MainActivity : ComponentActivity() {
         }
     }.getOrDefault(emptyList())
     override fun onDestroy() {
-        runCatching { visualizer?.release(); eq?.release(); player?.release() }
+        runCatching { visualizer?.release(); eq?.release() }
+        if (isPlaybackServiceBound) unbindService(playbackConnection)
         super.onDestroy()
     }
 }

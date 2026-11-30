@@ -152,6 +152,8 @@ private fun CartoonicApp(
     var position by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(1f) }
     var screen by remember { mutableStateOf("LIBRARY") }
+    var shuffleEnabled by remember { mutableStateOf(prefs.getBoolean("shuffle_enabled", false)) }
+    var repeatMode by remember { mutableIntStateOf(prefs.getInt("repeat_mode", Player.REPEAT_MODE_OFF).coerceIn(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL)) }
     var mode by remember { mutableStateOf(runCatching { VisualMode.valueOf(prefs.getString("mode", "SPECTRUM")!!) }.getOrDefault(VisualMode.SPECTRUM)) }
     var presetIndex by remember { mutableIntStateOf(prefs.getInt("visual_preset", 0).coerceIn(0, 255)) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
@@ -207,10 +209,20 @@ private fun CartoonicApp(
     }
     LaunchedEffect(tracks) { saveTracks(prefs, tracks) }
     LaunchedEffect(current) { prefs.edit().putInt("current_track", current).apply() }
+    LaunchedEffect(shuffleEnabled) {
+        player.shuffleModeEnabled = shuffleEnabled
+        prefs.edit().putBoolean("shuffle_enabled", shuffleEnabled).apply()
+    }
+    LaunchedEffect(repeatMode) {
+        player.repeatMode = repeatMode
+        prefs.edit().putInt("repeat_mode", repeatMode).apply()
+    }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { playing = value }
+            override fun onShuffleModeEnabledChanged(enabled: Boolean) { shuffleEnabled = enabled }
+            override fun onRepeatModeChanged(mode: Int) { repeatMode = mode }
             override fun onPlayerError(error: PlaybackException) {
                 playing = false
                 playbackError = "Не удалось открыть файл. Проверь USB-накопитель и формат аудио."
@@ -233,6 +245,8 @@ private fun CartoonicApp(
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(player) {
+        player.shuffleModeEnabled = shuffleEnabled
+        player.repeatMode = repeatMode
         bands = readBands()
         gains = readGains().ifEmpty { bands.map { 0f } }
         preampDb = readPreamp()
@@ -301,19 +315,38 @@ private fun CartoonicApp(
                         Text(formatTime(position), color = Grey, fontSize = 9.sp); Text(formatTime(duration), color = Grey, fontSize = 9.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                        TransportButton("⏮", "НАЗАД") { if (tracks.isNotEmpty()) playIndex(if (current <= 0) tracks.lastIndex else current - 1) }
+                        TransportButton("⏮", "НАЗАД") { if (player.mediaItemCount > 0) player.seekToPreviousMediaItem() else if (tracks.isNotEmpty()) playIndex(0) }
                         TransportButton(if (playing) "Ⅱ" else "▶", if (playing) "ПАУЗА" else "ПУСК", true) {
                             if (player.mediaItemCount == 0 && tracks.isNotEmpty()) playIndex(current.coerceAtLeast(0))
                             else if (playing) player.pause() else player.play()
                         }
                         TransportButton("■", "СТОП") { player.pause(); player.seekTo(0); playing = false }
-                        TransportButton("⏭", "ДАЛЕЕ") { if (tracks.isNotEmpty()) playIndex(current + 1) }
+                        TransportButton("⏭", "ДАЛЕЕ") { if (player.mediaItemCount > 0) player.seekToNextMediaItem() else if (tracks.isNotEmpty()) playIndex(0) }
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        Text(if (shuffleEnabled) "ПЕРЕМЕШАТЬ: ВКЛ" else "ПЕРЕМЕШАТЬ: ВЫКЛ",
+                            color = if (shuffleEnabled) Red else Grey, fontSize = 8.sp,
+                            modifier = Modifier.clickable { shuffleEnabled = !shuffleEnabled }.padding(5.dp))
+                        val repeatLabel = when (repeatMode) {
+                            Player.REPEAT_MODE_ONE -> "ПОВТОР: ОДИН"
+                            Player.REPEAT_MODE_ALL -> "ПОВТОР: ВСЁ"
+                            else -> "ПОВТОР: ВЫКЛ"
+                        }
+                        Text(repeatLabel, color = if (repeatMode == Player.REPEAT_MODE_OFF) Grey else Red, fontSize = 8.sp,
+                            modifier = Modifier.clickable {
+                                repeatMode = when (repeatMode) {
+                                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                    else -> Player.REPEAT_MODE_OFF
+                                }
+                            }.padding(5.dp))
                     }
                 }
             }
             Column(Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NavTab("МУЗЫКА", screen == "LIBRARY") { screen = "LIBRARY" }
+                    NavTab("ОЧЕРЕДЬ", screen == "QUEUE") { screen = "QUEUE" }
                     NavTab("ЭКВАЛАЙЗЕР", screen == "EQ") { screen = "EQ" }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -338,6 +371,33 @@ private fun CartoonicApp(
                                     Spacer(Modifier.width(8.dp))
                                     Text(track.name, color = if (index == current) Color.White else Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Text("▶", color = Red, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                } else if (screen == "QUEUE") {
+                    Text("ОЧЕРЕДЬ  •  " + tracks.size + " ТРЕКОВ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(8.dp))
+                    Text("ПЕРЕМЕШИВАНИЕ: " + if (shuffleEnabled) "ВКЛЮЧЕНО" else "ВЫКЛЮЧЕНО", color = Grey, fontSize = 9.sp)
+                    Text("ПОВТОР: " + when (repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "ОДИН ТРЕК"
+                        Player.REPEAT_MODE_ALL -> "ВСЯ ОЧЕРЕДЬ"
+                        else -> "ВЫКЛЮЧЕН"
+                    }, color = Grey, fontSize = 9.sp)
+                    Spacer(Modifier.height(8.dp))
+                    if (tracks.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Очередь появится после добавления музыки", color = Grey, fontSize = 11.sp)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            itemsIndexed(tracks) { index, track ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(if (index == current) Red.copy(.16f) else Panel2)
+                                    .clickable { playIndex(index) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (index == current) "♫" else (index + 1).toString(), color = Red, fontSize = 12.sp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(track.name, color = if (index == current) Color.White else Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    if (index == current) Text("СЕЙЧАС", color = Red, fontSize = 8.sp)
                                 }
                             }
                         }

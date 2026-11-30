@@ -29,7 +29,7 @@ class PlaybackService : MediaSessionService() {
         fun readEqualizerGains(): List<Float> = (0 until CarDspProcessor.BANDS).map { dsp.getBandGainDb(it) }
         fun setEqualizerBand(band: Short, value: Short) = this@PlaybackService.setEqualizerBand(band, value)
         fun setDspPreampDb(value: Float) = dsp.setPreampDb(value)
-        fun getDspPreampDb(): Float = dsp.preampDb
+        fun getDspPreampDb(): Float = dsp.getPreampDb()
         fun attachVisualizer(onFft: (FloatArray) -> Unit): Boolean = this@PlaybackService.attachVisualizer(onFft)
         fun releaseVisualizer() = this@PlaybackService.releaseVisualizer()
     }

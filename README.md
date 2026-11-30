@@ -1,32 +1,45 @@
-# Cartoonic Player
+# CAR TUNING KZ Player
 
-Native Android music player for landscape car head units.
+Самостоятельный музыкальный плеер для автомобильных Android-магнитол и телефонов в горизонтальной ориентации.
 
-## Features in the starter build
-- Kotlin + Jetpack Compose interface designed for landscape displays.
-- Local audio playback through Android Media3.
-- Pick audio files from internal storage or USB using Android's Storage Access Framework.
-- System audio equalizer integration when supported by the head unit.
-- GitHub Actions workflow builds a debug APK and uploads it as an artifact.
+## Реализованная основа
 
-## Build
-The GitHub Actions workflow runs `assembleDebug` on pushes and pull requests.
-Download the `CartoonicPlayer-debug-apk` artifact from the workflow run.
+- Нативный интерфейс на Kotlin и Jetpack Compose с русскими пользовательскими надписями.
+- Воспроизведение локальных аудиофайлов через AndroidX Media3 ExoPlayer.
+- Добавление отдельных аудиофайлов через системный выбор файлов.
+- Выбор папки телефона или USB-накопителя через Storage Access Framework.
+- Сохранение списка добавленных файлов и последнего выбранного трека между запусками приложения (при условии, что Android сохранил разрешение на доступ к URI).
+- Отдельный MediaSessionService владеет плеером и аудиоэффектами, чтобы воспроизведение могло продолжаться при закрытом экране плеера.
+- Системный эквалайзер Android, если он доступен на конкретном устройстве. Количество полос определяется аудиосистемой, а не обещается фиксированным числом.
+- Пять собственных режимов OpenGL ES визуализации с данными FFT от аудиосессии. Доступ к эффекту Visualizer зависит от разрешения RECORD_AUDIO и ограничений прошивки.
+- Автоматическая сборка debug APK через GitHub Actions. Успешная сборка не заменяет проверку на реальной магнитоле.
 
-## Compatibility
-- Minimum Android: 8.0 (API 26)
-- Target Android: 15 (API 35)
-- Audio effects and supported equalizer bands depend on the device firmware/hardware.
+## Сборка
+
+GitHub Actions запускает `:app:assembleDebug` при push/PR в поддерживаемые ветки. Артефакт называется `CartoonicPlayer-debug-apk`.
+
+## Совместимость
+
+- Минимальная версия Android: 8.0 (API 26).
+- Целевая версия: Android 15 (API 35).
+- Реальная работа USB-доступа, аудиоэффектов, кодеков и визуализатора зависит от устройства и прошивки.
 
 ## Spotify
-Spotify playback is not extracted or re-streamed. Official Spotify control/SDK integration is a separate phase and requires compliance with Spotify's current developer requirements.
 
+Плеер не извлекает и не ретранслирует защищённый аудиопоток Spotify. Возможная интеграция управления Spotify рассматривается отдельно и должна соответствовать официальным требованиям Spotify.
 
-## Visual experience
-The playback screen follows a Poweramp-level visual ambition while keeping Cartoonic's own black/red automotive identity. Animated visualizer scenes (Spectrum, Cosmos, Galaxy, Pulse, Waves) are selectable and the chosen mode is persisted locally. The target experience is continuous motion with real audio-reactive behaviour wherever supported; decorative looping animation alone is not considered complete.
+## Визуализация
 
-See [Visual Experience Specification](docs/VISUAL_EXPERIENCE.md) for requirements and acceptance criteria.
+В проекте используется собственный OpenGL ES 2.0 shader renderer. Это не MilkDrop и не projectM. Варианты оформления не являются 256 готовыми сторонними пресетами. Визуализация использует FFT-данные текущей локальной аудиосессии, если Android разрешает доступ к системному эффекту Visualizer.
 
+## Следующие этапы
 
-## Live audio-reactive visualizer
-The five visualizer scenes now consume FFT frequency data from Android's playback audio session through the platform Visualizer effect. The app requests the Android audio-recording permission before enabling capture; availability and capture policy can vary by head-unit firmware. If the device denies playback capture, the visualizer falls back to its ambient animation. The implementation does not upload or store captured audio.
+1. Подтвердить CI-сборку после переноса плеера и аудиоэффектов в MediaSessionService.
+2. Добавить тесты восстановления медиатеки, URI-разрешений и маршрутов воспроизведения.
+3. Реализовать очередь, плейлисты и управление воспроизведением из системного уведомления/экрана блокировки.
+4. Доработать собственный DSP, не выдавая системный Equalizer за универсальный многополосный процессор.
+5. Проверить реальное воспроизведение телефона и USB, работу эквалайзера и FFT-визуализации на целевых устройствах Android 8–15.
+
+## Правило выпуска
+
+Зелёная GitHub Actions сборка подтверждает компиляцию и создание APK, но не подтверждает качество звука, работу USB, доступность EQ или реакцию визуализации на реальной магнитоле. Финальный APK не объявляется готовым до проверки этих сценариев.

@@ -47,6 +47,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -260,7 +261,7 @@ private fun CartoonicApp(
                         }
                         AudioVisual(mode, playing, spectrum, presetIndex, Modifier.weight(1f).fillMaxWidth())
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("ОФОРМЛЕНИЕ  ${presetIndex + 1}/256", color = Grey, fontSize = 8.sp, modifier = Modifier.weight(1f))
+                            Text("ЦВЕТОВОЙ ВАРИАНТ  ${presetIndex + 1}/256", color = Grey, fontSize = 8.sp, modifier = Modifier.weight(1f))
                             Text("‹", color = Color.White, fontSize = 20.sp, modifier = Modifier.clickable {
                                 presetIndex = (presetIndex + 255) % 256
                                 prefs.edit().putInt("visual_preset", presetIndex).apply()
@@ -345,13 +346,15 @@ private fun CartoonicApp(
                     }
                     Spacer(Modifier.height(10.dp))
                     if (bands.isEmpty()) {
-                        Text("Запусти трек, чтобы подключить системный эквалайзер. Если устройство не предоставляет эффект Equalizer, полосы недоступны.", color = Grey, fontSize = 11.sp)
+                        Text("Запусти трек, чтобы подключить системный эквалайзер. Если устройство не предоставляет эффект эквалайзера, полосы недоступны.", color = Grey, fontSize = 11.sp)
                     } else {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.Bottom) {
                             bands.forEachIndexed { i, band ->
                                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("${gains.getOrElse(i) { 0f }.toInt()}", color = Grey, fontSize = 7.sp)
-                                    Slider(value = gains.getOrElse(i) { 0f }, onValueChange = { value ->
+                                    val gain = gains.getOrElse(i) { 0f }
+                                    val levelMb = (band.second.first + ((gain + 1f) / 2f * (band.second.last - band.second.first))).toInt()
+                                    Text(String.format(Locale.US, "%.1f дБ", levelMb / 100f), color = Grey, fontSize = 7.sp)
+                                    Slider(value = gain, onValueChange = { value ->
                                         gains = gains.toMutableList().also { it[i] = value }
                                         val db = (band.second.first + ((value + 1f) / 2f * (band.second.last - band.second.first))).toInt().toShort()
                                         setEqBand(i.toShort(), db)

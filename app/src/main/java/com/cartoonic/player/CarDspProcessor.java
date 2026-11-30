@@ -17,7 +17,8 @@ public final class CarDspProcessor {
     private final Biquad[] left = new Biquad[BANDS];
     private final Biquad[] right = new Biquad[BANDS];
     private volatile float[] gainsDb = new float[BANDS];
-    private volatile float preamp = 1f;
+    private volatile float targetPreamp = 1f;
+    private float currentPreamp = 1f;
     private volatile float limiterCeiling = 0.98f;
     private volatile int sampleRate = 48000;
 
@@ -62,11 +63,11 @@ public final class CarDspProcessor {
     }
 
     public void setPreampDb(float db) {
-        preamp = (float) Math.pow(10.0, clamp(db, -12f, 6f) / 20.0);
+        targetPreamp = (float) Math.pow(10.0, clamp(db, -12f, 6f) / 20.0);
     }
 
     public float getPreampDb() {
-        return (float) (20.0 * Math.log10(preamp));
+        return (float) (20.0 * Math.log10(targetPreamp));
     }
 
     public void setLimiterCeiling(float ceiling) {
@@ -74,7 +75,11 @@ public final class CarDspProcessor {
     }
 
     public float processSample(float input, int channel) {
-        float value = input * preamp;
+        float target = targetPreamp;
+        if (Math.abs(target - currentPreamp) > 0.000001f) {
+            currentPreamp += (target - currentPreamp) / 256f;
+        }
+        float value = input * currentPreamp;
         Biquad[] chain = (channel & 1) == 0 ? left : right;
         for (int i = 0; i < BANDS; i++) {
             value = chain[i].process(value);

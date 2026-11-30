@@ -98,7 +98,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        startService(Intent(this, PlaybackService::class.java))
         val bindIntent = Intent(this, PlaybackService::class.java).setAction(PlaybackService.ACTION_BIND_LOCAL)
         isPlaybackServiceBound = bindService(bindIntent, playbackConnection, Context.BIND_AUTO_CREATE)
     }

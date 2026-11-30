@@ -346,6 +346,7 @@ private fun CartoonicApp(
             Column(Modifier.weight(0.95f).fillMaxHeight().clip(RoundedCornerShape(18.dp)).background(Panel).padding(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NavTab("МУЗЫКА", screen == "LIBRARY") { screen = "LIBRARY" }
+                    NavTab("ОЧЕРЕДЬ", screen == "QUEUE") { screen = "QUEUE" }
                     NavTab("ЭКВАЛАЙЗЕР", screen == "EQ") { screen = "EQ" }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -370,6 +371,33 @@ private fun CartoonicApp(
                                     Spacer(Modifier.width(8.dp))
                                     Text(track.name, color = if (index == current) Color.White else Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     Text("▶", color = Red, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                } else if (screen == "QUEUE") {
+                    Text("ОЧЕРЕДЬ  •  " + tracks.size + " ТРЕКОВ", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
+                    Spacer(Modifier.height(8.dp))
+                    Text("ПЕРЕМЕШИВАНИЕ: " + if (shuffleEnabled) "ВКЛЮЧЕНО" else "ВЫКЛЮЧЕНО", color = Grey, fontSize = 9.sp)
+                    Text("ПОВТОР: " + when (repeatMode) {
+                        Player.REPEAT_MODE_ONE -> "ОДИН ТРЕК"
+                        Player.REPEAT_MODE_ALL -> "ВСЯ ОЧЕРЕДЬ"
+                        else -> "ВЫКЛЮЧЕН"
+                    }, color = Grey, fontSize = 9.sp)
+                    Spacer(Modifier.height(8.dp))
+                    if (tracks.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("Очередь появится после добавления музыки", color = Grey, fontSize = 11.sp)
+                        }
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            itemsIndexed(tracks) { index, track ->
+                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(if (index == current) Red.copy(.16f) else Panel2)
+                                    .clickable { playIndex(index) }.padding(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(if (index == current) "♫" else (index + 1).toString(), color = Red, fontSize = 12.sp)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(track.name, color = if (index == current) Color.White else Grey, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    if (index == current) Text("СЕЙЧАС", color = Red, fontSize = 8.sp)
                                 }
                             }
                         }

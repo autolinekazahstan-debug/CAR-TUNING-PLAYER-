@@ -5,7 +5,14 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -38,10 +45,32 @@ fun AudioReactiveScene(
     preset: Int,
     modifier: Modifier = Modifier
 ) {
+    val lifecycleOwner = LocalContext.current as? LifecycleOwner
+    val surfaceView = remember { mutableStateOf<AudioReactiveVisualizerView?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> surfaceView.value?.onResume()
+                Lifecycle.Event.ON_PAUSE -> surfaceView.value?.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+            surfaceView.value?.onPause()
+            surfaceView.value = null
+        }
+    }
+
     AndroidView(
         modifier = modifier,
-        factory = { context -> AudioReactiveVisualizerView(context) },
-        update = { it.updateAudio(bands, active, mode, preset) }
+        factory = { context -> AudioReactiveVisualizerView(context).also { surfaceView.value = it } },
+        update = { view ->
+            surfaceView.value = view
+            view.updateAudio(bands, active, mode, preset)
+        }
     )
 }
 

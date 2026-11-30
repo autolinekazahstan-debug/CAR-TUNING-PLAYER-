@@ -59,7 +59,7 @@ jobs:
           test -d "$ANDROID_SDK_ROOT/build-tools/35.0.0"
 
       - name: Build debug APK
-        run: gradle --no-daemon --stacktrace --warning-mode all :app:assembleDebug
+        run: gradle --no-daemon --stacktrace --warning-mode all :app:testDebugUnitTest :app:assembleDebug
 
       - name: Verify APK
         run: |

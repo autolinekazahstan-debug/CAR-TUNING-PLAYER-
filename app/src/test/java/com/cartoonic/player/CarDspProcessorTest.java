@@ -64,6 +64,22 @@ public final class CarDspProcessorTest {
     }
 
     @Test
+    public void preampChangesAreSmoothedAcrossSamples() {
+        CarDspProcessor dsp = new CarDspProcessor();
+        dsp.configureSampleRate(SAMPLE_RATE);
+        dsp.setPreampDb(6.0f);
+
+        float first = dsp.processSample(0.1f, 0);
+        float settled = first;
+        for (int i = 0; i < 4096; i++) {
+            settled = dsp.processSample(0.1f, 0);
+        }
+
+        assertTrue("Preamp should not jump immediately to its final gain", first < 0.12f);
+        assertTrue("Preamp should reach its requested gain after the ramp", settled > 0.18f);
+    }
+
+    @Test
     public void userGainsAreClampedToSafeRanges() {
         CarDspProcessor dsp = new CarDspProcessor();
         dsp.setBandGainDb(0, 100.0f);

@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
             player?.let { activePlayer ->
                 setContent {
                     MaterialTheme {
-                        CartoonicApp(activePlayer, fft.value, ::attachVisualizer, ::setEqBand, ::eqBands, ::eqGains)
+                        CartoonicApp(activePlayer, fft.value, ::attachVisualizer, ::setEqBand, ::eqBands, ::eqGains, ::setPreampDb, ::getPreampDb)
                     }
                 }
             }
@@ -120,6 +120,8 @@ class MainActivity : ComponentActivity() {
 
     private fun eqBands(): List<Pair<String, IntRange>> = playbackBinder?.readEqualizerBands() ?: emptyList()
     private fun eqGains(): List<Float> = playbackBinder?.readEqualizerGains()?.map { (it / 12f).coerceIn(-1f, 1f) } ?: emptyList()
+    private fun setPreampDb(value: Float) { playbackBinder?.setDspPreampDb(value) }
+    private fun getPreampDb(): Float = playbackBinder?.getDspPreampDb() ?: 0f
 
     override fun onDestroy() {
         playbackBinder?.releaseVisualizer()
@@ -134,7 +136,9 @@ private fun CartoonicApp(
     attachVisualizer: () -> Unit,
     setEqBand: (Short, Short) -> Unit,
     readBands: () -> List<Pair<String, IntRange>>,
-    readGains: () -> List<Float>
+    readGains: () -> List<Float>,
+    setPreamp: (Float) -> Unit,
+    readPreamp: () -> Float
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cartoonic_player", Context.MODE_PRIVATE) }
@@ -152,6 +156,7 @@ private fun CartoonicApp(
     var presetIndex by remember { mutableIntStateOf(prefs.getInt("visual_preset", 0).coerceIn(0, 255)) }
     var bands by remember { mutableStateOf(emptyList<Pair<String, IntRange>>()) }
     var gains by remember { mutableStateOf(emptyList<Float>()) }
+    var preampDb by remember { mutableFloatStateOf(0f) }
 
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> if (granted) attachVisualizer() }
     fun playIndex(index: Int) {
@@ -230,6 +235,7 @@ private fun CartoonicApp(
     LaunchedEffect(player) {
         bands = readBands()
         gains = readGains().ifEmpty { bands.map { 0f } }
+        preampDb = readPreamp()
         while (true) {
             duration = player.duration.takeIf { it > 0 }?.toFloat() ?: 1f
             position = player.currentPosition.coerceAtLeast(0).toFloat()
@@ -339,7 +345,15 @@ private fun CartoonicApp(
                 } else {
                     Text("СОБСТВЕННЫЙ 10-ПОЛОСНЫЙ ЭКВАЛАЙЗЕР", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Black)
                     Text("Обработка выполняется внутри музыкального плеера", color = Grey, fontSize = 9.sp)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
+                    Text("ПРЕДУСИЛЕНИЕ  ${String.format(Locale.US, "%.1f дБ", preampDb)}", color = Grey, fontSize = 9.sp)
+                    Slider(
+                        value = preampDb.coerceIn(-12f, 6f),
+                        onValueChange = { value -> preampDb = value; setPreamp(value) },
+                        valueRange = -12f..6f,
+                        colors = SliderDefaults.colors(thumbColor = Red, activeTrackColor = Red)
+                    )
+                    Spacer(Modifier.height(4.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf("РОВНО", "БАС", "РОК", "ПОП", "ДЖАЗ").forEach { preset ->
                             Text(preset, color = Color.White, fontSize = 8.sp, modifier = Modifier.clip(RoundedCornerShape(5.dp)).background(Panel2).clickable {

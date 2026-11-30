@@ -39,6 +39,7 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this).build()
         exoPlayer = player
         mediaSession = MediaSession.Builder(this, player).build()
+        addSession(mediaSession!!)
     }
 
     override fun onBind(intent: Intent?): IBinder? {

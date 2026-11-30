@@ -1,6 +1,5 @@
 package com.cartoonic.player
 
-import android.app.Service
 import android.content.Intent
 import android.os.Binder
 import android.os.IBinder
@@ -31,8 +30,9 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
-    override fun onBind(intent: Intent): IBinder? {
-        return if (intent.action == ACTION_BIND_LOCAL) localBinder else super.onBind(intent)
+    override fun onBind(intent: Intent?): IBinder? {
+        val sessionBinder = super.onBind(intent)
+        return if (intent?.action == ACTION_BIND_LOCAL) localBinder else sessionBinder
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession

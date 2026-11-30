@@ -16,6 +16,7 @@ Last updated: 2026-11-30
 - The EQ UI controls the app-owned DSP, not the device Equalizer.
 - Band gains and preamp are persisted in private app preferences.
 - A dedicated queue view is available; shuffle and repeat-off/all/one modes are persisted and exposed to the MediaSession player.
+- M3U import/export is available for content/file URI entries; cross-device portability is limited by Android URI permissions.
 - The visualizer still uses Android's session Visualizer effect and therefore depends on RECORD_AUDIO permission and device support.
 
 ## Automated validation
@@ -29,7 +30,7 @@ Last updated: 2026-11-30
 
 1. Test playback, audio focus, headset/Bluetooth routing, screen-off playback and USB removal on real Android devices.
 2. Remove the microphone permission dependency from the music visualizer by analyzing the PCM stream in the DSP path.
-3. Add playlist creation/import/export and M3U support; queue display and repeat/shuffle are now present.
+3. Add named playlist management and queue reordering; basic M3U import/export, queue display and repeat/shuffle are now present.
 4. Add album/artist metadata, artwork, sorting and library search.
 5. Expand DSP with parametric filters, bass processing, stereo controls and more advanced dynamics, each with automated signal tests.
 6. Measure latency, CPU, clipping, dropouts and thermal behavior on representative car head units.

@@ -51,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -145,6 +146,7 @@ private fun CartoonicApp(
     val scope = rememberCoroutineScope()
     var isScanning by remember { mutableStateOf(false) }
     var playbackError by remember { mutableStateOf<String?>(null) }
+    var libraryMessage by remember { mutableStateOf<String?>(null) }
     var tracks by remember { mutableStateOf(loadSavedTracks(prefs)) }
     var current by remember { mutableIntStateOf(prefs.getInt("current_track", -1).coerceAtLeast(-1)) }
     var title by remember { mutableStateOf(tracks.getOrNull(current)?.name ?: "Добавьте музыку") }
@@ -186,6 +188,34 @@ private fun CartoonicApp(
                     }
                     tracks = (tracks + additions).distinctBy { it.uri }
                     if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
+                } finally {
+                    isScanning = false
+                }
+            }
+        }
+    }
+    val m3uImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isScanning = true
+                try {
+                    val imported = withContext(Dispatchers.IO) { readM3uPlaylist(context, uri) }
+                    tracks = (tracks + imported).distinctBy { it.uri }
+                    if (current < 0 && tracks.isNotEmpty()) { current = 0; title = tracks[0].name }
+                    libraryMessage = if (imported.isEmpty()) "В плейлисте не найдено доступных аудиофайлов" else "Добавлено треков: " + imported.size
+                } finally {
+                    isScanning = false
+                }
+            }
+        }
+    }
+    val m3uExportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+        if (uri != null) {
+            scope.launch {
+                isScanning = true
+                try {
+                    val saved = withContext(Dispatchers.IO) { writeM3uPlaylist(context, uri, tracks) }
+                    libraryMessage = if (saved) "Плейлист M3U сохранён" else "Не удалось сохранить плейлист"
                 } finally {
                     isScanning = false
                 }
@@ -357,6 +387,19 @@ private fun CartoonicApp(
                         Button(onClick = { multiPicker.launch(arrayOf("audio/*")) }, enabled = !isScanning, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Red), contentPadding = PaddingValues(4.dp)) { Text(if (isScanning) "ПОИСК…" else "+ ФАЙЛЫ", fontSize = 10.sp) }
                         Button(onClick = { folderPicker.launch(null) }, enabled = !isScanning, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) { Text(if (isScanning) "ПОИСК…" else "+ USB / ПАПКА", fontSize = 10.sp) }
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(onClick = { m3uImportPicker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "text/plain")) }, enabled = !isScanning,
+                            modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) {
+                            Text("ИМПОРТ M3U", fontSize = 9.sp)
+                        }
+                        Button(onClick = { m3uExportPicker.launch("Музыка.m3u") }, enabled = !isScanning && tracks.isNotEmpty(),
+                            modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = Panel2), contentPadding = PaddingValues(4.dp)) {
+                            Text("ЭКСПОРТ M3U", fontSize = 9.sp)
+                        }
+                    }
+                    if (libraryMessage != null) {
+                        Text(libraryMessage!!, color = Grey, fontSize = 9.sp)
+                    }
                     Spacer(Modifier.height(8.dp))
                     if (tracks.isEmpty()) {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -474,6 +517,57 @@ private fun formatTime(ms: Float): String {
     return String.format(Locale.US, "%d:%02d", sec / 60, sec % 60)
 }
 
+
+private fun readM3uPlaylist(context: Context, uri: Uri): List<Track> {
+    val result = mutableListOf<Track>()
+    var pendingTitle: String? = null
+    runCatching {
+        context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.useLines { lines ->
+            lines.forEach { raw ->
+                val line = raw.trim()
+                when {
+                    line.isEmpty() -> Unit
+                    line.startsWith("#EXTINF", ignoreCase = true) -> {
+                        pendingTitle = line.substringAfter(',', "").trim().takeIf { it.isNotBlank() }
+                    }
+                    line.startsWith("#") -> Unit
+                    else -> {
+                        val trackUri = runCatching { Uri.parse(line) }.getOrNull()
+                        val scheme = trackUri?.scheme
+                        val supportedScheme = scheme == "content" || scheme == "file"
+                        if (trackUri != null && supportedScheme) {
+                            val accessible = runCatching {
+                                if (scheme == "file") {
+                                    trackUri.path?.let { File(it).canRead() } == true
+                                } else {
+                                    context.contentResolver.openFileDescriptor(trackUri, "r")?.use { true } ?: false
+                                }
+                            }.getOrDefault(false)
+                            if (accessible) {
+                                val name = pendingTitle ?: trackUri.lastPathSegment?.substringAfterLast('/') ?: "Аудиофайл"
+                                result.add(Track(trackUri, name))
+                            }
+                        }
+                        pendingTitle = null
+                    }
+                }
+            }
+        }
+    }
+    return result
+}
+
+private fun writeM3uPlaylist(context: Context, uri: Uri, tracks: List<Track>): Boolean = runCatching {
+    val output = context.contentResolver.openOutputStream(uri) ?: error("Не удалось открыть файл")
+    output.bufferedWriter(Charsets.UTF_8).use { writer ->
+        writer.appendLine("#EXTM3U")
+        tracks.forEach { track ->
+            val safeTitle = track.name.replace('\n', ' ').replace('\r', ' ')
+            writer.appendLine("#EXTINF:-1,$safeTitle")
+            writer.appendLine(track.uri.toString())
+        }
+    }
+}.isSuccess
 
 private fun scanAudioFolder(context: Context, tree: Uri): List<Track> {
     val found = mutableListOf<Track>()

@@ -19,7 +19,7 @@ Last updated: 2026-11-30
 
 ## Automated validation
 
-- GitHub Actions runs theDebugUnitTest on pushes and pull requests.
+- GitHub Actions runs testDebugUnitTest on pushes and pull requests.
 - APK assembly and upload are reserved for a manual workflow_dispatch, to avoid repeatedly building APKs during development.
 - DSP unit tests cover flat-chain signal energy, a selected-band boost, output bounds, safe gain limits and preamp smoothing.
 - A green CI run proves compilation and the tested software properties only; it does not prove real-device audio behavior.

@@ -206,6 +206,15 @@ private fun CartoonicApp(
             }
         }
         player.addListener(listener)
+        playing = player.isPlaying
+        val restoredIndex = player.currentMediaItemIndex
+        if (restoredIndex >= 0) {
+            current = restoredIndex
+            title = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: title
+        }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            attachVisualizer()
+        }
         onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(player) {

@@ -114,9 +114,11 @@ public final class CarDspProcessor {
 
     private static final class Biquad {
         private float b0 = 1f, b1 = 0f, b2 = 0f, a1 = 0f, a2 = 0f;
-        private volatile float targetB0 = 1f, targetB1 = 0f, targetB2 = 0f;
-        private volatile float targetA1 = 0f, targetA2 = 0f;
-        private volatile int rampRemaining = 0;
+        // One immutable object publishes a complete coefficient set atomically.
+        // The audio thread owns activeTarget, rampRemaining and delay state.
+        private volatile Coefficients target = Coefficients.IDENTITY;
+        private Coefficients activeTarget = Coefficients.IDENTITY;
+        private int rampRemaining = 0;
         private float z1 = 0f, z2 = 0f;
 
         void configurePeak(int rate, float frequencyHz, float q, float gainDb) {
@@ -129,22 +131,27 @@ public final class CarDspProcessor {
             double alpha = sine / (2.0 * Math.max(0.1, q));
             double a0 = 1.0 + alpha / amplitude;
 
-            targetB0 = (float) ((1.0 + alpha * amplitude) / a0);
-            targetB1 = (float) ((-2.0 * cosine) / a0);
-            targetB2 = (float) ((1.0 - alpha * amplitude) / a0);
-            targetA1 = (float) ((-2.0 * cosine) / a0);
-            targetA2 = (float) ((1.0 - alpha / amplitude) / a0);
-            rampRemaining = 256;
+            target = new Coefficients(
+                    (float) ((1.0 + alpha * amplitude) / a0),
+                    (float) ((-2.0 * cosine) / a0),
+                    (float) ((1.0 - alpha * amplitude) / a0),
+                    (float) ((-2.0 * cosine) / a0),
+                    (float) ((1.0 - alpha / amplitude) / a0));
         }
 
         float process(float input) {
+            Coefficients requested = target;
+            if (requested != activeTarget) {
+                activeTarget = requested;
+                rampRemaining = 256;
+            }
             int remaining = rampRemaining;
             if (remaining > 0) {
-                b0 += (targetB0 - b0) / remaining;
-                b1 += (targetB1 - b1) / remaining;
-                b2 += (targetB2 - b2) / remaining;
-                a1 += (targetA1 - a1) / remaining;
-                a2 += (targetA2 - a2) / remaining;
+                b0 += (requested.b0 - b0) / remaining;
+                b1 += (requested.b1 - b1) / remaining;
+                b2 += (requested.b2 - b2) / remaining;
+                a1 += (requested.a1 - a1) / remaining;
+                a2 += (requested.a2 - a2) / remaining;
                 rampRemaining = remaining - 1;
             }
 
@@ -157,6 +164,24 @@ public final class CarDspProcessor {
         void reset() {
             z1 = 0f;
             z2 = 0f;
+        }
+    }
+
+    private static final class Coefficients {
+        static final Coefficients IDENTITY = new Coefficients(1f, 0f, 0f, 0f, 0f);
+
+        final float b0;
+        final float b1;
+        final float b2;
+        final float a1;
+        final float a2;
+
+        Coefficients(float b0, float b1, float b2, float a1, float a2) {
+            this.b0 = b0;
+            this.b1 = b1;
+            this.b2 = b2;
+            this.a1 = a1;
+            this.a2 = a2;
         }
     }
 }

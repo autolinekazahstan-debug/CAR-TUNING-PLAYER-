@@ -66,7 +66,10 @@ The current source tree is compact: the primary UI and app coordination live in 
 2. A 6 dB boost at the 1 kHz band measurably increases the test tone.
 3. Output remains within the digital range for the tested high-level sine wave and preamp setting.
 4. Preamp changes ramp rather than jumping immediately.
-5. Band and preamp settings are clamped to their configured ranges.
+5. Left/right filter histories remain isolated.
+6. Output remains finite at 44.1, 48 and 96 kHz.
+7. Band and preamp settings are clamped to their configured ranges.
+8. A captured immutable frame generation remains consistent across both stereo channels after a concurrent parameter update.
 
 `CarDspAudioProcessorTest` additionally covers the Media3 PCM bridge: PCM16 and float interleaving, mono/stereo layouts, incomplete trailing frames and empty buffers. These are JVM contract tests, not Android service lifecycle, real device audio routing, Bluetooth, USB or perceived sound-quality tests.
 

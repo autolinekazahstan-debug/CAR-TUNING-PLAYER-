@@ -79,6 +79,51 @@ public final class CarDspProcessorTest {
         assertTrue("Preamp should reach its requested gain after the ramp", settled > 0.18f);
     }
 
+
+    @Test
+    public void leftAndRightFilterStatesDoNotLeakIntoEachOther() {
+        CarDspProcessor dsp = new CarDspProcessor();
+        dsp.configureSampleRate(SAMPLE_RATE);
+        dsp.setBandGainDb(5, 9.0f);
+
+        float leftImpulseOutput = dsp.processSample(0.5f, 0);
+        assertTrue(Math.abs(leftImpulseOutput) > 0.01f);
+
+        for (int i = 0; i < 512; i++) {
+            float rightOutput = dsp.processSample(0f, 1);
+            assertEquals("Left-channel history must not leak into right channel", 0f, rightOutput, 0f);
+        }
+
+        CarDspProcessor rightOnly = new CarDspProcessor();
+        rightOnly.configureSampleRate(SAMPLE_RATE);
+        rightOnly.setBandGainDb(5, 9.0f);
+        float rightImpulseOutput = rightOnly.processSample(0.5f, 1);
+        assertTrue(Math.abs(rightImpulseOutput) > 0.01f);
+
+        for (int i = 0; i < 512; i++) {
+            float leftOutput = rightOnly.processSample(0f, 0);
+            assertEquals("Right-channel history must not leak into left channel", 0f, leftOutput, 0f);
+        }
+    }
+
+    @Test
+    public void supportedSampleRatesProduceFiniteOutput() {
+        CarDspProcessor dsp = new CarDspProcessor();
+        int[] sampleRates = { 44100, 48000, 96000 };
+        for (int rate : sampleRates) {
+            dsp.configureSampleRate(rate);
+            for (int band = 0; band < CarDspProcessor.BANDS; band++) {
+                dsp.setBandGainDb(band, 3.0f);
+            }
+            for (int i = 0; i < 4096; i++) {
+                float input = 0.2f * (float) Math.sin(2.0 * Math.PI * 1000.0 * i / rate);
+                float output = dsp.processSample(input, i & 1);
+                assertTrue("DSP output must be finite at " + rate + " Hz", Float.isFinite(output));
+            }
+            dsp.reset();
+        }
+    }
+
     @Test
     public void userGainsAreClampedToSafeRanges() {
         CarDspProcessor dsp = new CarDspProcessor();

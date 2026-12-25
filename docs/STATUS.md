@@ -26,9 +26,9 @@ Last reviewed: 2026-12-26. This status describes source on `main` and the open P
 ## Блокеры
 
 - Latest main CI run did **not** build an APK: the manual build, verify and upload steps were skipped because the event was `push`, not `workflow_dispatch`.
-- The connected GitHub action interface cannot dispatch a workflow. The browser-run fallback was unavailable because Browser Use reported insufficient credits. No repeated retry was attempted.
+- The connected GitHub action interface has no workflow-dispatch operation. Browser-based dispatch was attempted once but Browser Use returned `insufficient_credits`; no repeated retry was attempted.
 - No APK artifact is available from run `51839298558`.
-- The new PCM bridge and frame-snapshot tests are on a feature branch and require its CI result before being called passed.
+- Draft PR #12 CI passed on head `1b605efe81c0b0801935e6beeb573ecb6ccf3305` (run [51853599247](https://github.com/autolinekazahstan-debug/CAR-TUNING-PLAYER-/actions/runs/51853599247)); JVM tests passed. The APK steps were skipped by the manual release gate, so no artifact was produced.
 - No physical-device validation has been performed in this workflow.
 
 ## Release gate

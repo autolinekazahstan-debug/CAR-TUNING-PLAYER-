@@ -28,7 +28,7 @@
 - Целевая версия: Android 15 (API 35).
 - Реальная работа USB-доступа, кодеков, визуализатора и аудиовыхода зависит от устройства и прошивки.
 
-## Spotify
+## Architecture and engineering status\n\nSee [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the verified playback/DSP data flow, current test coverage, and engineering risks. The document reflects the current source tree and distinguishes implemented behavior from roadmap targets.\n\n## Spotify
 
 Плеер не извлекает и не ретранслирует защищённый аудиопоток Spotify. Возможная интеграция управления Spotify рассматривается отдельно и должна соответствовать официальным требованиям Spotify.
 

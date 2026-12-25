@@ -15,8 +15,15 @@
 - Импорт и экспорт M3U-плейлистов с URI локальных файлов; доступность импортированных записей зависит от сохранённых Android-разрешений.
 - DSP работает с PCM 16-bit и float; автоматическая обработка аудиофокуса и пауза при отключении гарнитуры.
 - Пять собственных режимов OpenGL ES визуализации с FFT-данными от аудиосессии. Системный Visualizer зависит от разрешения RECORD_AUDIO и ограничений прошивки.
-- Unit-тесты DSP проверяют плоскую АЧХ по энергии, усиление выбранной полосы, ограничитель и пределы усиления.
+- Unit-тесты DSP проверяют плоскую АЧХ по энергии, усиление выбранной полосы, ограничитель, пределы усиления, frame snapshot consistency и PCM bridge (PCM16/float).
 - GitHub Actions собирает debug APK и проверяет наличие артефакта. Это не заменяет тест на реальной магнитоле.
+
+## Статус сборки и DSP
+
+- Коэффициенты всех десяти полос, предусилитель и limiter публикуются одним неизменяемым набором параметров.
+- PCM-мост захватывает один набор на каждый interleaved frame и использует его для всех каналов этого кадра.
+- Добавлены JVM-контрактные тесты PCM16/float, interleaving, mono/stereo, пустых буферов и неполного хвостового кадра.
+- CI на текущей основной ветке проверяет DSP unit tests; отдельная ручная сборка APK всё ещё требует запуска workflow_dispatch. Последний автоматический run пропустил APK шаг.
 
 ## Границы текущего DSP
 
@@ -28,7 +35,7 @@
 - Целевая версия: Android 15 (API 35).
 - Реальная работа USB-доступа, кодеков, визуализатора и аудиовыхода зависит от устройства и прошивки.
 
-## Architecture and engineering status\n\nSee [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the verified playback/DSP data flow, current test coverage, and engineering risks. The document reflects the current source tree and distinguishes implemented behavior from roadmap targets.\n\n## Spotify
+## Architecture and engineering status\n\nSee [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md) for the verified playback/DSP data flow, current test coverage, build status, and engineering risks. The document reflects the current source tree and distinguishes implemented behavior from roadmap targets.\n\n## Spotify
 
 Плеер не извлекает и не ретранслирует защищённый аудиопоток Spotify. Возможная интеграция управления Spotify рассматривается отдельно и должна соответствовать официальным требованиям Spotify.
 

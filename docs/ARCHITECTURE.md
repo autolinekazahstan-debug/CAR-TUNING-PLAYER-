@@ -74,7 +74,7 @@ These tests exercise the DSP core, not the Media3 buffer bridge, Android service
 
 The following are code-review findings and validation targets, not claims that a runtime failure has already been observed:
 
-- **Concurrent coefficient publication:** UI/service calls can update a filter's volatile target coefficients while the playback thread reads them and advances the ramp. The five coefficients are published as separate fields, so the audio thread can observe a partially updated coefficient set. The ramp counter is also shared. Prefer publishing one immutable coefficient snapshot atomically and letting the audio thread own all active coefficient/ramp state.
+- **Concurrent coefficient publication:** fixed on 2026-12-26. Each filter now publishes its five target coefficients as one immutable object through a volatile reference. The playback thread owns the active coefficient set and 256-sample ramp counter. This prevents mixed coefficient snapshots and removes UI-thread writes to audio-thread ramp state. Physical-device stress testing is still required.
 - **Sample-rate edge cases:** biquad frequency is capped at 45% of the sample rate, but the 16 kHz band at low sample rates can become a near-Nyquist filter. Add tests at 44.1, 48 and 96 kHz, plus lower supported rates.
 - **Channel layouts:** current parity-based channel routing is suitable for mono/stereo assumptions but does not define a surround downmix or per-channel EQ policy. Explicitly validate accepted channel counts and document the policy.
 - **PCM bridge tests:** add tests for little/native byte order, partial frames, empty buffers, both encodings, and channel interleaving. Verify the AudioProcessor contract for every input-buffer shape emitted by Media3.
@@ -84,8 +84,8 @@ The following are code-review findings and validation targets, not claims that a
 
 ## Suggested next implementation sequence
 
-1. Make DSP coefficient updates single-snapshot/atomic and keep active filter state owned by the audio thread.
-2. Add deterministic DSP tests for stereo isolation, frequency response across sample rates, clipping/limiter behavior and reset behavior.
+1. **Completed in source:** publish complete immutable coefficient snapshots atomically and keep active filter/ramp state on the audio thread.
+2. **Added in source:** tests for left/right filter-state isolation and finite output at 44.1, 48 and 96 kHz. CI must confirm these tests pass.
 3. Add direct tests for the PCM bridge, including float and 16-bit buffers.
 4. Add device test notes/results for Bluetooth, USB, audio focus, background playback and visualizer permissions.
 5. Only then expand DSP features such as parametric EQ, bass processing and stereo controls.

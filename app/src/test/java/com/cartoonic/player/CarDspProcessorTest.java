@@ -125,6 +125,28 @@ public final class CarDspProcessorTest {
     }
 
     @Test
+    public void oneFrameKeepsItsParameterGenerationAcrossBothChannels() {
+        CarDspProcessor dsp = new CarDspProcessor();
+        CarDspProcessor reference = new CarDspProcessor();
+        CarDspProcessor.FrameParameters captured = dsp.beginFrame();
+        CarDspProcessor.FrameParameters referenceFrame = reference.beginFrame();
+
+        // Publish a new full-band parameter generation after the frame snapshot.
+        dsp.setBandGainDb(5, 9.0f);
+        CarDspProcessor.FrameParameters next = dsp.beginFrame();
+        org.junit.Assert.assertNotSame("A parameter update must publish a new immutable generation",
+                captured, next);
+
+        float left = dsp.processSample(0.2f, 0, captured);
+        float right = dsp.processSample(-0.2f, 1, captured);
+        float expectedLeft = reference.processSample(0.2f, 0, referenceFrame);
+        float expectedRight = reference.processSample(-0.2f, 1, referenceFrame);
+
+        assertEquals("Left channel must keep the captured frame generation", expectedLeft, left, 0f);
+        assertEquals("Right channel must keep the same captured frame generation", expectedRight, right, 0f);
+    }
+
+    @Test
     public void userGainsAreClampedToSafeRanges() {
         CarDspProcessor dsp = new CarDspProcessor();
         dsp.setBandGainDb(0, 100.0f);

@@ -1,7 +1,11 @@
 package com.cartoonic.player;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
+
+import java.lang.reflect.Field;
 
 import org.junit.Test;
 
@@ -144,6 +148,30 @@ public final class CarDspProcessorTest {
 
         assertEquals("Left channel must keep the captured frame generation", expectedLeft, left, 0f);
         assertEquals("Right channel must keep the same captured frame generation", expectedRight, right, 0f);
+    }
+
+    @Test
+    public void changingOneBandKeepsUnchangedBandCoefficientTargets() throws Exception {
+        CarDspProcessor dsp = new CarDspProcessor();
+        CarDspProcessor.FrameParameters before = dsp.beginFrame();
+
+        Field coefficientsField = CarDspProcessor.FrameParameters.class.getDeclaredField("coefficients");
+        coefficientsField.setAccessible(true);
+        Object[] beforeCoefficients = (Object[]) coefficientsField.get(before);
+
+        dsp.setBandGainDb(5, 6.0f);
+        CarDspProcessor.FrameParameters after = dsp.beginFrame();
+        Object[] afterCoefficients = (Object[]) coefficientsField.get(after);
+
+        for (int band = 0; band < CarDspProcessor.BANDS; band++) {
+            if (band == 5) {
+                assertNotSame("The changed band must publish new coefficients",
+                        beforeCoefficients[band], afterCoefficients[band]);
+            } else {
+                assertSame("Unchanged band " + band + " must keep its coefficient target",
+                        beforeCoefficients[band], afterCoefficients[band]);
+            }
+        }
     }
 
     @Test

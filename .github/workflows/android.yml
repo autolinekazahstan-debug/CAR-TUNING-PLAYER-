@@ -61,19 +61,19 @@ jobs:
       - name: Run JVM unit tests
         run: gradle --no-daemon --stacktrace --warning-mode all :app:testDebugUnitTest
 
-      - name: Build debug APK (manual release gate)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Build debug APK for PR validation or manual release
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         run: gradle --no-daemon --stacktrace --warning-mode all :app:assembleDebug
 
       - name: Verify APK
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         run: |
           set -euxo pipefail
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: CartoonicPlayer-debug-apk

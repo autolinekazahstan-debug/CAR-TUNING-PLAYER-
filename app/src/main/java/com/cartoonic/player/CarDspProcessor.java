@@ -124,8 +124,13 @@ public final class CarDspProcessor {
         Coefficients[] coefficients = new Coefficients[BANDS];
         int rate = sampleRate;
         float[] gains = gainsDb;
+        FrameParameters previous = parameters;
         for (int i = 0; i < BANDS; i++) {
-            coefficients[i] = calculatePeak(rate, CENTER_HZ[i], 1f, gains[i]);
+            Coefficients calculated = calculatePeak(rate, CENTER_HZ[i], 1f, gains[i]);
+            Coefficients old = previous == null ? null : previous.coefficients[i];
+            // Reuse unchanged coefficient objects so unrelated bands do not
+            // restart their 256-sample ramp on every UI slider update.
+            coefficients[i] = old != null && old.sameAs(calculated) ? old : calculated;
         }
         // The array is created here and never exposed or mutated afterwards.
         parameters = new FrameParameters(coefficients, targetPreamp, limiterCeiling);
@@ -216,6 +221,14 @@ public final class CarDspProcessor {
             this.b2 = b2;
             this.a1 = a1;
             this.a2 = a2;
+        }
+
+        boolean sameAs(Coefficients other) {
+            return Float.floatToIntBits(b0) == Float.floatToIntBits(other.b0)
+                    && Float.floatToIntBits(b1) == Float.floatToIntBits(other.b1)
+                    && Float.floatToIntBits(b2) == Float.floatToIntBits(other.b2)
+                    && Float.floatToIntBits(a1) == Float.floatToIntBits(other.a1)
+                    && Float.floatToIntBits(a2) == Float.floatToIntBits(other.a2);
         }
     }
 }

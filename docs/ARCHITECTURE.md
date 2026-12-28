@@ -32,7 +32,7 @@ flowchart LR
 
 The renderer factory supplies one custom audio processor to the sink. The processor accepts PCM 16-bit and PCM float encodings and rejects other encodings. It configures the DSP with the input sample rate and processes interleaved samples, selecting the left filter bank for even channel indices and the right bank for odd indices. For multichannel input, channels are therefore folded into alternating left/right filter state; surround-specific processing is not implemented.
 
-The PCM bridge uses native byte order. The 16-bit path converts samples to normalized float, runs the DSP, clamps and converts back to signed 16-bit PCM. The float path runs the DSP and writes float samples. Processing is sample-by-sample and does not allocate per sample.
+The PCM bridge uses native byte order and processes only complete interleaved frames. At the start of each frame it captures one immutable `FrameParameters` generation containing all ten bands, preamp target and limiter ceiling; every channel sample in that frame uses that same generation. This prevents a concurrent UI update from mixing old/new coefficient sets between left and right channels or across bands within one frame. The 16-bit path converts samples to normalized float, runs the DSP, clamps and converts back to signed 16-bit PCM. The float path runs the DSP and writes float samples. Processing remains allocation-free per sample/frame.
 
 ## DSP core
 
@@ -60,24 +60,27 @@ The current source tree is compact: the primary UI and app coordination live in 
 
 ## Automated checks currently present
 
-`CarDspProcessorTest` contains five JVM tests:
+`CarDspProcessorTest` covers the DSP core, including:
 
 1. Flat-chain signal energy remains within a 2% tolerance for the tested 1 kHz sine wave.
 2. A 6 dB boost at the 1 kHz band measurably increases the test tone.
 3. Output remains within the digital range for the tested high-level sine wave and preamp setting.
 4. Preamp changes ramp rather than jumping immediately.
-5. Band and preamp settings are clamped to their configured ranges.
+5. Left/right filter histories remain isolated.
+6. Output remains finite at 44.1, 48 and 96 kHz.
+7. Band and preamp settings are clamped to their configured ranges.
+8. A captured immutable frame generation remains consistent across both stereo channels after a concurrent parameter update.
 
-These tests exercise the DSP core, not the Media3 buffer bridge, Android service lifecycle, real device audio routing, Bluetooth, USB, or perceived sound quality.
+`CarDspAudioProcessorTest` additionally covers the Media3 PCM bridge: PCM16 and float interleaving, mono/stereo layouts, incomplete trailing frames and empty buffers. These are JVM contract tests, not Android service lifecycle, real device audio routing, Bluetooth, USB or perceived sound-quality tests.
 
 ## Engineering risks and follow-up validation
 
 The following are code-review findings and validation targets, not claims that a runtime failure has already been observed:
 
-- **Concurrent coefficient publication:** fixed on 2026-12-26. Each filter now publishes its five target coefficients as one immutable object through a volatile reference. The playback thread owns the active coefficient set and 256-sample ramp counter. This prevents mixed coefficient snapshots and removes UI-thread writes to audio-thread ramp state. Physical-device stress testing is still required.
+- **Concurrent coefficient publication:** strengthened on 2026-12-26. The UI publishes one immutable parameter generation for all ten bands, preamp and limiter. `CarDspAudioProcessor` captures it once per interleaved PCM frame and applies it to every channel in that frame. Filter history, coefficient ramps and preamp ramp state remain audio-thread-owned. JVM tests cover snapshot consistency; physical-device stress testing is still required.
 - **Sample-rate edge cases:** biquad frequency is capped at 45% of the sample rate, but the 16 kHz band at low sample rates can become a near-Nyquist filter. Add tests at 44.1, 48 and 96 kHz, plus lower supported rates.
 - **Channel layouts:** current parity-based channel routing is suitable for mono/stereo assumptions but does not define a surround downmix or per-channel EQ policy. Explicitly validate accepted channel counts and document the policy.
-- **PCM bridge tests:** add tests for little/native byte order, partial frames, empty buffers, both encodings, and channel interleaving. Verify the AudioProcessor contract for every input-buffer shape emitted by Media3.
+- **PCM bridge tests:** added in `CarDspAudioProcessorTest` for native byte order, partial frames, empty buffers, PCM16/float encodings and channel interleaving. Broader Media3 integration/device testing remains open.
 - **Visualizer callback load:** the FFT callback creates a new 48-element array for each capture. Measure callback rate and allocation/GC impact on lower-powered head units; consider a reusable buffer or a bounded handoff to the render thread.
 - **Permission and device coverage:** verify RECORD_AUDIO permission behavior, Visualizer availability, Bluetooth route changes, USB removal, audio focus loss, screen-off playback and service recreation on physical devices.
 - **Release validation:** CI unit tests run automatically. Debug APK assembly/upload is currently gated behind manual `workflow_dispatch`; a green unit-test run alone does not prove an APK was built.
@@ -86,6 +89,6 @@ The following are code-review findings and validation targets, not claims that a
 
 1. **Completed in source:** publish complete immutable coefficient snapshots atomically and keep active filter/ramp state on the audio thread.
 2. **Added in source:** tests for left/right filter-state isolation and finite output at 44.1, 48 and 96 kHz. CI must confirm these tests pass.
-3. Add direct tests for the PCM bridge, including float and 16-bit buffers.
+3. **Added in source:** direct PCM bridge tests for float and 16-bit buffers, complete-frame handling and channel interleaving.
 4. Add device test notes/results for Bluetooth, USB, audio focus, background playback and visualizer permissions.
 5. Only then expand DSP features such as parametric EQ, bass processing and stereo controls.

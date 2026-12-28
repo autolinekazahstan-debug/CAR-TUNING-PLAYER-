@@ -576,8 +576,7 @@ private fun scanAudioFolder(context: Context, tree: Uri): List<Track> {
         folder.listFiles().forEach { file ->
             if (file.isDirectory) {
                 scan(file, depth + 1)
-            } else if (file.isFile && (file.type?.startsWith("audio/") == true ||
-                    file.name?.matches(Regex("(?i).*\\\\.(mp3|flac|wav|m4a|aac|ogg|opus|wma)$")) == true)) {
+            } else if (file.isFile && isSupportedAudioFile(file.name, file.type)) {
                 found.add(Track(file.uri, file.name ?: "Аудиофайл"))
             }
         }

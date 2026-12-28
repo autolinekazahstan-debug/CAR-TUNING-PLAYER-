@@ -42,20 +42,20 @@ public final class CarDspAudioProcessor extends BaseAudioProcessor {
         ByteBuffer output = replaceOutputBuffer(size).order(ByteOrder.nativeOrder());
         inputBuffer.order(ByteOrder.nativeOrder());
 
-        int sampleIndex = 0;
-        if (encoding == C.ENCODING_PCM_FLOAT) {
-            while (sampleIndex < size / 4) {
-                float input = inputBuffer.getFloat();
-                output.putFloat(dsp.processSample(input, sampleIndex % channels));
-                sampleIndex++;
-            }
-        } else {
-            while (sampleIndex < size / 2) {
-                float input = inputBuffer.getShort() / 32768f;
-                float processed = dsp.processSample(input, sampleIndex % channels);
-                int pcm = Math.round(Math.max(-1f, Math.min(1f, processed)) * 32767f);
-                output.putShort((short) pcm);
-                sampleIndex++;
+        int frameCount = size / frameBytes;
+        for (int frameIndex = 0; frameIndex < frameCount; frameIndex++) {
+            // Capture one immutable EQ generation for every channel in this PCM frame.
+            CarDspProcessor.FrameParameters frame = dsp.beginFrame();
+            for (int channel = 0; channel < channels; channel++) {
+                if (encoding == C.ENCODING_PCM_FLOAT) {
+                    float input = inputBuffer.getFloat();
+                    output.putFloat(dsp.processSample(input, channel, frame));
+                } else {
+                    float input = inputBuffer.getShort() / 32768f;
+                    float processed = dsp.processSample(input, channel, frame);
+                    int pcm = Math.round(Math.max(-1f, Math.min(1f, processed)) * 32767f);
+                    output.putShort((short) pcm);
+                }
             }
         }
 
